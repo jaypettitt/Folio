@@ -1,6 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { Download, Share, X } from 'lucide-react';
-import { useDialogFocus } from '../hooks/useDialogFocus';
+import { useDialogFocus } from '../folio-editor';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { t } from '../i18n/messages';
 

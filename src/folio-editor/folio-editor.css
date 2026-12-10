@@ -1,0 +1,332 @@
+/*
+ * Scoped stylesheet for the reusable FolioEditor component.
+ * Defines default --folio-* design tokens and strictly scoped .folio-* styles
+ * without global html/body/button resets so host apps can import it safely.
+ */
+
+:root {
+  --folio-canvas-bg: #F7F8FA;
+  --folio-surface-bg: #FFFFFF;
+  --folio-surface-border: #E5E8EF;
+  --folio-ink: #181B22;
+  --folio-ink-heading: #0E1015;
+  --folio-ink-strong: #0E1015;
+  --folio-accent: #2563EB;
+  --folio-quote-bg: #F8F9FB;
+  --folio-quote-border: #E6E9EF;
+  --folio-quote-ink: #343A46;
+  --folio-code-bg: #F4F6F9;
+  --folio-code-border: #E4E7EE;
+  --folio-font-body: var(
+    --font-sans,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif
+  );
+  --folio-font-heading: var(--font-display, Georgia, serif);
+  --folio-font-mono: var(
+    --font-mono,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace
+  );
+  --folio-font-size: 16px;
+  --folio-line-height: 1.72;
+  --folio-measure: 820px;
+}
+
+.dark {
+  --folio-canvas-bg: #0D0F12;
+  --folio-surface-bg: #14171E;
+  --folio-surface-border: #202531;
+  --folio-ink: #E7EAF0;
+  --folio-ink-heading: #F6F8FB;
+  --folio-ink-strong: #FFFFFF;
+  --folio-accent: #60A5FA;
+  --folio-quote-bg: #171B22;
+  --folio-quote-border: #242934;
+  --folio-quote-ink: #C7CEDB;
+  --folio-code-bg: #101319;
+  --folio-code-border: #242A36;
+}
+
+.folio-canvas {
+  background-color: var(--folio-canvas-bg);
+  color: var(--folio-ink);
+}
+
+.folio-sheet {
+  background-color: var(--folio-surface-bg);
+  border-color: var(--folio-surface-border);
+}
+
+.folio-measure-wrap {
+  max-width: var(--folio-measure);
+}
+
+/* ProseMirror Editorial Surface */
+.folio-editor {
+  outline: none;
+  font-family: var(--folio-font-body);
+  font-size: var(--folio-font-size);
+  line-height: var(--folio-line-height);
+  color: var(--folio-ink);
+  caret-color: var(--folio-accent);
+}
+
+.dark .folio-editor {
+  letter-spacing: 0.008em;
+}
+
+.folio-editor > * + * {
+  margin-top: 0.85em;
+}
+
+.folio-editor h1 {
+  font-family: var(--folio-font-heading);
+  font-size: clamp(1.85rem, 2.8vw, 2.35rem);
+  font-weight: 600;
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  color: var(--folio-ink-heading);
+  margin-top: 1.4em;
+  margin-bottom: 0.45em;
+  text-wrap: balance;
+}
+
+.folio-editor > h1:first-child {
+  margin-top: 0;
+}
+
+.folio-editor h2 {
+  font-family: var(--folio-font-heading);
+  font-size: 1.45rem;
+  font-weight: 600;
+  line-height: 1.28;
+  letter-spacing: -0.018em;
+  color: var(--folio-ink-heading);
+  margin-top: 1.65em;
+  margin-bottom: 0.4em;
+  text-wrap: balance;
+}
+
+.folio-editor h3 {
+  font-family: var(--folio-font-body);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.38;
+  letter-spacing: -0.01em;
+  color: var(--folio-ink-heading);
+  margin-top: 1.35em;
+  margin-bottom: 0.35em;
+}
+
+.folio-editor p {
+  margin: 0;
+}
+
+.folio-editor strong {
+  font-weight: 650;
+  color: var(--folio-ink-strong);
+}
+
+.folio-editor a {
+  color: var(--folio-accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--folio-accent) 42%, transparent);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 150ms ease, color 150ms ease;
+}
+
+.folio-editor a:hover {
+  text-decoration-color: var(--folio-accent);
+}
+
+.folio-editor ul {
+  list-style-type: disc;
+  padding-inline-start: 1.5rem;
+  margin-top: 0.65em;
+  margin-bottom: 0.65em;
+}
+
+.folio-editor ol {
+  list-style-type: decimal;
+  padding-inline-start: 1.5rem;
+  margin-top: 0.65em;
+  margin-bottom: 0.65em;
+}
+
+.folio-editor li {
+  margin-top: 0.32em;
+  margin-bottom: 0.32em;
+  padding-inline-start: 0.2rem;
+}
+
+.folio-editor li > p {
+  margin: 0;
+}
+
+.folio-editor li ul,
+.folio-editor li ol {
+  margin-top: 0.25em;
+  margin-bottom: 0.25em;
+}
+
+/* Task Lists */
+.folio-editor ul[data-type="taskList"] {
+  list-style: none;
+  padding-inline-start: 0;
+}
+
+.folio-editor li:not([data-type="taskItem"]) > ul[data-type="taskList"] {
+  padding-inline-start: 1.5rem;
+}
+
+.folio-editor ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding-inline-start: 0;
+}
+
+.folio-editor ul[data-type="taskList"] li > label {
+  flex: 0 0 auto;
+  margin-top: 0.34rem;
+  user-select: none;
+}
+
+.folio-editor ul[data-type="taskList"] li > label input[type="checkbox"] {
+  appearance: none;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 4px;
+  border: 1.5px solid #C5CBD6;
+  background-color: #FFFFFF;
+  display: grid;
+  place-content: center;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.dark .folio-editor ul[data-type="taskList"] li > label input[type="checkbox"] {
+  border-color: #3E4554;
+  background-color: #161A22;
+}
+
+.folio-editor ul[data-type="taskList"] li > label input[type="checkbox"]:checked {
+  background-color: var(--folio-accent);
+  border-color: var(--folio-accent);
+}
+
+.folio-editor ul[data-type="taskList"] li > label input[type="checkbox"]:checked::before {
+  content: "";
+  width: 0.52rem;
+  height: 0.52rem;
+  background-color: #FFFFFF;
+  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+}
+
+.folio-editor ul[data-type="taskList"] li[data-checked="true"] > div {
+  color: #6B7280;
+  text-decoration: line-through;
+  text-decoration-color: rgba(107, 114, 128, 0.55);
+}
+
+.dark .folio-editor ul[data-type="taskList"] li[data-checked="true"] > div {
+  color: #8A93A5;
+}
+
+.folio-editor ul[data-type="taskList"] li > div {
+  flex: 1 1 auto;
+}
+
+/* Editorial Blockquote */
+.folio-editor blockquote {
+  margin-top: 1.15em;
+  margin-bottom: 1.15em;
+  padding: 0.95rem 1.25rem;
+  border: 1px solid var(--folio-quote-border);
+  border-radius: 10px;
+  background-color: var(--folio-quote-bg);
+  font-family: var(--folio-font-heading);
+  font-style: italic;
+  font-size: 1.04rem;
+  color: var(--folio-quote-ink);
+}
+
+/* Inline Code */
+.folio-editor code {
+  font-family: var(--folio-font-mono);
+  font-size: 0.86em;
+  background-color: var(--folio-code-bg);
+  color: var(--folio-ink);
+  border: 1px solid var(--folio-code-border);
+  border-radius: 5px;
+  padding: 0.12em 0.38em;
+  unicode-bidi: isolate;
+}
+
+/* Code Block */
+.folio-editor pre {
+  direction: ltr;
+  text-align: left;
+  font-family: var(--folio-font-mono);
+  font-size: 0.875rem;
+  line-height: 1.62;
+  background-color: var(--folio-code-bg);
+  color: var(--folio-ink);
+  border: 1px solid var(--folio-code-border);
+  border-radius: 10px;
+  padding: 1rem 1.15rem;
+  overflow-x: auto;
+  margin-top: 1em;
+  margin-bottom: 1em;
+}
+
+.folio-editor pre code {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+}
+
+/* Horizontal Rule */
+.folio-editor hr {
+  border: none;
+  border-top: 1px solid var(--folio-surface-border);
+  margin: 1.75rem 0;
+}
+
+/* Placeholder */
+.folio-editor p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: inline-start;
+  color: #9CA3AF;
+  pointer-events: none;
+  height: 0;
+}
+
+.dark .folio-editor p.is-editor-empty:first-child::before {
+  color: #5A6375;
+}
+
+/* BiDi line-by-line auto direction for raw Markdown source */
+.folio-bidi-plaintext {
+  unicode-bidi: plaintext;
+}
+
+/* ProseMirror Native Drop Cursor (visible during inline word dragging) */
+.folio-editor .ProseMirror-dropcursor,
+.ProseMirror-dropcursor {
+  border-inline-start: 2.5px solid var(--folio-accent, #2563EB) !important;
+  pointer-events: none;
+}
+
+/* Subtle highlight for currently dragged source block or flat-indented subtree */
+.folio-block-dragging {
+  opacity: 0.35;
+  transition: opacity 150ms ease;
+}

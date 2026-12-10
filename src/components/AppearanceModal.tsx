@@ -20,8 +20,8 @@ import {
   THEME_SCHEMES,
   type ThemePreferences,
   getDefaultThemePreferences,
-} from '../editor/themeConfig';
-import { useDialogFocus } from '../hooks/useDialogFocus';
+  useDialogFocus,
+} from '../folio-editor';
 import { t } from '../i18n/messages';
 
 interface AppearanceModalProps {

@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { FilePlus2, FolderOpen, Search, Trash2, X } from 'lucide-react';
-import { useDialogFocus } from '../hooks/useDialogFocus';
+import { useDialogFocus } from '../folio-editor';
 import { t } from '../i18n/messages';
 import type { NoteRecord } from '../storage/noteStore';
 

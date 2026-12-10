@@ -1,0 +1,162 @@
+/**
+ * Self-contained default English labels and localization registry for FolioEditor.
+ * Host apps can override or register additional locales via `registerEditorLocaleMessages`
+ * and `setEditorLocale` without coupling FolioEditor to the host's i18n setup.
+ */
+export const EDITOR_EN_MESSAGES = {
+  'toolbar.regionLabel': 'Formatting toolbar',
+  'toolbar.undo': 'Undo',
+  'toolbar.redo': 'Redo',
+  'toolbar.undoRedo': 'Undo & Redo',
+  'toolbar.textStyle': 'Text style',
+  'toolbar.textStyleAria': 'Text style: {style}',
+  'toolbar.paragraph': 'Paragraph',
+  'toolbar.heading1': 'Heading 1',
+  'toolbar.heading2': 'Heading 2',
+  'toolbar.heading3': 'Heading 3',
+  'toolbar.bold': 'Bold',
+  'toolbar.italic': 'Italic',
+  'toolbar.underline': 'Underline',
+  'toolbar.strike': 'Strikethrough',
+  'toolbar.inlineCode': 'Inline code',
+  'toolbar.link': 'Link',
+  'toolbar.insertOrEditLink': 'Insert or edit link',
+  'toolbar.addLink': 'Add link',
+  'toolbar.editLink': 'Edit link',
+  'toolbar.removeLink': 'Remove link',
+  'toolbar.bulletList': 'Bullet list',
+  'toolbar.orderedList': 'Numbered list',
+  'toolbar.taskList': 'Task checklist',
+  'toolbar.blockquote': 'Blockquote',
+  'toolbar.codeBlock': 'Code block',
+  'toolbar.images': 'Images & mood board',
+  'toolbar.addImages': 'Add images',
+  'toolbar.addImagesHint': 'Add images or mood board (or paste with Ctrl+V)',
+  'toolbar.divider': 'Horizontal divider',
+  'toolbar.textDirection': 'Text direction',
+  'toolbar.textDirectionAria': 'Text direction: {direction}',
+  'toolbar.textDirectionHint': 'Text direction (Auto detects RTL/LTR per paragraph)',
+  'toolbar.directionAutoShort': 'Auto',
+  'toolbar.directionLtrShort': 'LTR',
+  'toolbar.directionRtlShort': 'RTL',
+  'toolbar.directionAuto': 'Auto (per paragraph)',
+  'toolbar.directionLtr': 'Left to right (LTR)',
+  'toolbar.directionRtl': 'Right to left (RTL)',
+  'toolbar.smartSpacing': 'Smart spacing',
+  'toolbar.smartSpacingHint':
+    'Automatically clean up double spaces and add surrounding spaces when dragging words between sentences',
+  'toolbar.customize': 'Customize toolbar',
+  'toolbar.viewModeLabel': 'Editor view mode',
+  'toolbar.viewWrite': 'Write',
+  'toolbar.viewSplit': 'Split',
+  'toolbar.viewMarkdown': 'Markdown',
+  'toolbar.markdownToggle': 'Markdown toggle',
+  'toolbar.markdownToggleHint': 'Switch between rich text and raw Markdown',
+  'toolbar.markdownSource': 'Markdown Source',
+  'toolbar.copyMarkdown': 'Copy Markdown',
+  'toolbar.selectionFormatting': 'Selection formatting',
+
+  'customizer.title': 'Customize toolbar',
+  'customizer.close': 'Close toolbar settings',
+  'customizer.subtitle':
+    'Show only the tools you reach for. Changes save locally and apply to the selection menu too.',
+  'customizer.presetsLabel': 'Quick layouts',
+  'customizer.presetAll': 'All tools',
+  'customizer.presetMinimal': 'Minimal',
+  'customizer.presetMarkdown': 'Markdown',
+  'customizer.groupHistoryAndStyle': 'History & Style',
+  'customizer.groupFormatting': 'Text Formatting',
+  'customizer.groupBlocks': 'Lists & Blocks',
+  'customizer.groupWritingAids': 'Writing Aids',
+  'customizer.visibleSummary': '{visible} of {total} tools shown',
+  'customizer.shortcutNote':
+    'Hidden tools still work anytime via keyboard shortcuts and Markdown syntax.',
+  'customizer.reset': 'Reset defaults',
+  'customizer.done': 'Done',
+  'customizer.feedbackUpdated': 'Toolbar updated',
+  'customizer.feedbackReset': 'Toolbar restored to default layout',
+  'customizer.feedbackPreset': 'Applied {preset} toolbar layout',
+
+  'appearance.navLabel': 'Appearance',
+  'appearance.title': 'Appearance & CSS Schemes',
+  'appearance.subtitle':
+    'Tune colors, typefaces, and reading width, or load your own custom CSS variables.',
+  'appearance.close': 'Close appearance settings',
+  'appearance.tabControls': 'Style & Layout',
+  'appearance.tabCustomCss': 'Custom CSS',
+  'appearance.colorScheme': 'Color scheme',
+  'appearance.schemePaper': 'Paper',
+  'appearance.schemeSepia': 'Warm Sepia',
+  'appearance.schemeSlate': 'Slate Dark',
+  'appearance.schemeForest': 'Midnight Forest',
+  'appearance.typeface': 'Typeface pairing',
+  'appearance.fontEditorial': 'Editorial',
+  'appearance.fontSerif': 'Classic Serif',
+  'appearance.fontSans': 'Clean Sans',
+  'appearance.fontMono': 'Monospace',
+  'appearance.textSize': 'Text size',
+  'appearance.lineHeight': 'Line spacing',
+  'appearance.lineHeightCompact': 'Compact',
+  'appearance.lineHeightComfortable': 'Comfortable',
+  'appearance.lineHeightAiry': 'Airy',
+  'appearance.measure': 'Line width',
+  'appearance.measureNarrow': 'Focused',
+  'appearance.measureEditorial': 'Editorial',
+  'appearance.measureWide': 'Wide',
+  'appearance.customCssLabel': 'Custom CSS overrides',
+  'appearance.customCssHelp':
+    'Override --folio-* variables (such as --folio-accent, --folio-font-body, --folio-measure) or style .folio-editor directly. External @import and url() calls are blocked for privacy.',
+  'appearance.importCss': 'Import .css',
+  'appearance.exportCss': 'Export .css',
+  'appearance.clearCss': 'Clear',
+  'appearance.reset': 'Reset defaults',
+  'appearance.done': 'Done',
+  'appearance.feedbackReset': 'Appearance restored to Paper defaults',
+  'appearance.feedbackImported': 'Imported custom CSS scheme',
+  'appearance.feedbackExported': 'Exported folio-theme.css',
+} as const;
+
+export type EditorMessageKey = keyof typeof EDITOR_EN_MESSAGES;
+export type EditorMessageCatalog = Record<EditorMessageKey, string>;
+
+const EDITOR_LOCALE_CATALOGS: Record<string, Partial<EditorMessageCatalog>> = {
+  en: EDITOR_EN_MESSAGES,
+};
+
+let activeEditorLocale = 'en';
+
+export function setEditorLocale(locale: string): void {
+  activeEditorLocale = locale.toLowerCase().split('-')[0] || 'en';
+}
+
+export function getEditorLocale(): string {
+  return activeEditorLocale;
+}
+
+export function registerEditorLocaleMessages(
+  locale: string,
+  messages: Partial<EditorMessageCatalog>
+): void {
+  const normalized = locale.toLowerCase().split('-')[0];
+  if (!normalized) return;
+  EDITOR_LOCALE_CATALOGS[normalized] = {
+    ...(EDITOR_LOCALE_CATALOGS[normalized] ?? {}),
+    ...messages,
+  };
+}
+
+export function tEditor(
+  key: EditorMessageKey,
+  values?: Record<string, string | number>,
+  locale = activeEditorLocale
+): string {
+  const normalized = locale.toLowerCase().split('-')[0] || 'en';
+  const template =
+    EDITOR_LOCALE_CATALOGS[normalized]?.[key] ?? EDITOR_EN_MESSAGES[key];
+  if (!values) return template;
+
+  return template.replace(/\{(\w+)\}/g, (match, token: string) => {
+    const replacement = values[token];
+    return replacement !== undefined ? String(replacement) : match;
+  });
+}

@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { X } from 'lucide-react';
-import { useDialogFocus } from '../hooks/useDialogFocus';
+import { useDialogFocus } from '../folio-editor';
 
 interface ShortcutsModalProps {
   open: boolean;

@@ -30,8 +30,8 @@ import {
   countVisibleToolbarItems,
   getActiveToolbarPreset,
   getDefaultToolbarPreferences,
-} from '../editor/toolbarConfig';
-import { useDialogFocus } from '../hooks/useDialogFocus';
+  useDialogFocus,
+} from '../folio-editor';
 import { t } from '../i18n/messages';
 
 interface CustomizeToolbarModalProps {

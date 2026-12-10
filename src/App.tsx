@@ -1,37 +1,34 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppearanceModal } from './components/AppearanceModal';
 import { CustomizeToolbarModal } from './components/CustomizeToolbarModal';
-import { FolioEditor } from './components/FolioEditor';
 import { NotesDrawer } from './components/NotesDrawer';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { VersionHistoryDrawer } from './components/VersionHistoryDrawer';
 import {
-  drainLegacyLocalStorageAssets,
-  getStoredAssetDataUrl,
-  hydrateAssetCache,
-  registerImportedAsset,
-  setAssetPersistenceHandler,
-} from './editor/imageStore';
-import {
+  FolioEditor,
   THEME_STORAGE_KEY,
-  type ThemePreferences,
-  buildExportableThemeFile,
-  buildThemeCss,
-  getDefaultThemePreferences,
-  getThemeScheme,
-  parseThemePreferences,
-} from './editor/themeConfig';
-import {
   TOOLBAR_STORAGE_KEY,
+  type ThemePreferences,
   type ToolbarItemId,
   type ToolbarPreferences,
   type ToolbarPresetId,
   applyToolbarPreset,
+  buildExportableThemeFile,
+  buildThemeCss,
+  countMultilingualWords,
+  drainLegacyLocalStorageAssets,
+  getDefaultThemePreferences,
   getDefaultToolbarPreferences,
+  getStoredAssetDataUrl,
+  getThemeScheme,
+  hydrateAssetCache,
+  parseThemePreferences,
   parseToolbarPreferences,
-} from './editor/toolbarConfig';
-import { countMultilingualWords } from './editor/wordCount';
+  registerImportedAsset,
+  setAssetPersistenceHandler,
+} from './folio-editor';
 import { t } from './i18n/messages';
 import {
   buildNoteExportPayload,
@@ -40,18 +37,27 @@ import {
 import {
   type NoteRecord,
   WELCOME_NOTE_MARKDOWN,
+  commitRevisionBatch,
   createNoteRecord,
   deleteNote as deleteNoteFromDb,
   deriveNoteTitle,
   listNotes,
+  listRevisions,
   loadAllAssets,
   saveAsset,
   saveNote,
 } from './storage/noteStore';
+import {
+  type NoteRevision,
+  type RevisionKind,
+  appendRevision,
+} from './storage/versionHistory';
 
 const LEGACY_NOTE_KEY = 'folio_document_markdown_v3';
 const ACTIVE_NOTE_ID_KEY = 'folio_active_note_id_v1';
 const THEME_STYLE_ELEMENT_ID = 'folio-custom-theme';
+const HISTORY_IDLE_MS = 25_000;
+const HISTORY_MAX_WAIT_MS = 120_000;
 
 export default function App() {
   const [notes, setNotes] = useState<NoteRecord[]>(() => [
@@ -61,9 +67,11 @@ export default function App() {
   const [libraryReady, setLibraryReady] = useState(false);
 
   const [notesDrawerOpen, setNotesDrawerOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [customizeToolbarOpen, setCustomizeToolbarOpen] = useState(false);
+  const [revisions, setRevisions] = useState<NoteRevision[]>([]);
 
   const [themePrefs, setThemePrefs] = useState<ThemePreferences>(() => {
     try {
@@ -83,6 +91,12 @@ export default function App() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const historyIdleTimerRef = useRef<number | null>(null);
+  const historyMaxTimerRef = useRef<number | null>(null);
+  const revisionsRef = useRef<NoteRevision[]>([]);
+  revisionsRef.current = revisions;
+  const revisionsNoteIdRef = useRef<string | null>(null);
+  const baselineMarkdownRef = useRef<string | null>(null);
   const editorFocusRef = useRef<(() => void) | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -198,6 +212,142 @@ export default function App() {
     () => notes.find((n) => n.id === activeNoteId) ?? notes[0],
     [activeNoteId, notes]
   );
+  const activeNoteRef = useRef<NoteRecord>(activeNote);
+  activeNoteRef.current = activeNote;
+
+  const clearHistoryTimers = useCallback(() => {
+    if (historyIdleTimerRef.current) {
+      window.clearTimeout(historyIdleTimerRef.current);
+      historyIdleTimerRef.current = null;
+    }
+    if (historyMaxTimerRef.current) {
+      window.clearTimeout(historyMaxTimerRef.current);
+      historyMaxTimerRef.current = null;
+    }
+  }, []);
+
+  /**
+   * Commits a checkpoint for `noteId` using hybrid reverse deltas. If this is
+   * the note's first edit, automatically seeds the pre-edit baseline as v1 so
+   * even the initial document state remains recoverable.
+   */
+  const commitHistoryCheckpoint = useCallback(
+    (
+      noteId: string,
+      markdown: string,
+      options: { kind: RevisionKind; label?: string }
+    ): NoteRevision | null => {
+      if (revisionsNoteIdRef.current !== noteId) return null;
+
+      let working = revisionsRef.current;
+      const batchToSave = new Map<string, NoteRevision>();
+      const allPruned: string[] = [];
+      const now = Date.now();
+
+      if (
+        working.length === 0 &&
+        baselineMarkdownRef.current !== null &&
+        baselineMarkdownRef.current !== markdown
+      ) {
+        const baselineResult = appendRevision(
+          working,
+          noteId,
+          baselineMarkdownRef.current,
+          {
+            kind: 'auto',
+            label: t('history.initialLabel'),
+            now: now - 1000,
+          }
+        );
+        working = baselineResult.revisions;
+        for (const rev of baselineResult.toSave) {
+          batchToSave.set(rev.id, rev);
+        }
+        allPruned.push(...baselineResult.prunedIds);
+      }
+
+      const latestSnapshot = working[0]?.snapshot;
+      if (options.kind === 'auto' && latestSnapshot === markdown) {
+        return null;
+      }
+
+      const result = appendRevision(working, noteId, markdown, {
+        kind: options.kind,
+        label: options.label,
+        now,
+      });
+
+      for (const rev of result.toSave) {
+        batchToSave.set(rev.id, rev);
+      }
+      allPruned.push(...result.prunedIds);
+
+      revisionsRef.current = result.revisions;
+      setRevisions(result.revisions);
+      void commitRevisionBatch(Array.from(batchToSave.values()), allPruned);
+      return result.created;
+    },
+    []
+  );
+
+  const flushActiveNoteCheckpoint = useCallback(() => {
+    clearHistoryTimers();
+    const current = activeNoteRef.current;
+    if (!current || revisionsNoteIdRef.current !== current.id) return;
+    commitHistoryCheckpoint(current.id, current.markdown, { kind: 'auto' });
+  }, [clearHistoryTimers, commitHistoryCheckpoint]);
+
+  // Load persisted reverse-delta revisions whenever the active note changes
+  useEffect(() => {
+    if (!libraryReady || !activeNote.id) return;
+    let cancelled = false;
+    const noteId = activeNote.id;
+    const initialMarkdown = activeNote.markdown;
+
+    revisionsNoteIdRef.current = null;
+    setRevisions([]);
+
+    void listRevisions(noteId).then((loaded) => {
+      if (cancelled) return;
+      revisionsNoteIdRef.current = noteId;
+      baselineMarkdownRef.current = loaded.length === 0 ? initialMarkdown : null;
+      revisionsRef.current = loaded;
+      setRevisions(loaded);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeNote.id, libraryReady]);
+
+  // Flush any pending auto-checkpoint if the tab is hidden or closing
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushActiveNoteCheckpoint();
+      }
+    };
+    window.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('visibilitychange', handleVisibilityChange);
+      clearHistoryTimers();
+    };
+  }, [clearHistoryTimers, flushActiveNoteCheckpoint]);
+
+  const scheduleHistoryCheckpoint = useCallback(() => {
+    if (historyIdleTimerRef.current) {
+      window.clearTimeout(historyIdleTimerRef.current);
+    }
+    historyIdleTimerRef.current = window.setTimeout(() => {
+      flushActiveNoteCheckpoint();
+    }, HISTORY_IDLE_MS);
+
+    if (!historyMaxTimerRef.current) {
+      historyMaxTimerRef.current = window.setTimeout(() => {
+        flushActiveNoteCheckpoint();
+      }, HISTORY_MAX_WAIT_MS);
+    }
+  }, [flushActiveNoteCheckpoint]);
 
   const handleNoteContentChange = useCallback(
     (nextMarkdown: string) => {
@@ -222,21 +372,117 @@ export default function App() {
       saveTimerRef.current = window.setTimeout(() => {
         void saveNote(updatedNote);
       }, 180);
+
+      scheduleHistoryCheckpoint();
     },
-    [activeNote]
+    [activeNote, scheduleHistoryCheckpoint]
+  );
+
+  const handleSelectNote = useCallback(
+    (nextId: string) => {
+      if (nextId !== activeNoteRef.current.id) {
+        flushActiveNoteCheckpoint();
+      }
+      setActiveNoteId(nextId);
+    },
+    [flushActiveNoteCheckpoint]
+  );
+
+  const handleOpenHistory = useCallback(() => {
+    const current = activeNoteRef.current;
+    if (
+      revisionsNoteIdRef.current === current.id &&
+      revisionsRef.current.length === 0 &&
+      baselineMarkdownRef.current !== null &&
+      baselineMarkdownRef.current !== current.markdown
+    ) {
+      const seeded = appendRevision([], current.id, baselineMarkdownRef.current, {
+        kind: 'auto',
+        label: t('history.initialLabel'),
+        now: current.createdAt || Date.now() - 1000,
+      });
+      revisionsRef.current = seeded.revisions;
+      setRevisions(seeded.revisions);
+      void commitRevisionBatch(seeded.toSave, seeded.prunedIds);
+    }
+    setHistoryOpen(true);
+  }, []);
+
+  const handleSaveSnapshot = useCallback(
+    (label?: string) => {
+      clearHistoryTimers();
+      const current = activeNoteRef.current;
+      const saved = commitHistoryCheckpoint(current.id, current.markdown, {
+        kind: 'manual',
+        label,
+      });
+      if (saved) {
+        showFeedback(t('history.feedbackSnapshotSaved'));
+      }
+    },
+    [clearHistoryTimers, commitHistoryCheckpoint, showFeedback]
+  );
+
+  const handleRestoreRevision = useCallback(
+    (revision: NoteRevision, reconstructedText: string) => {
+      clearHistoryTimers();
+      const current = activeNoteRef.current;
+
+      // Save the current draft first so even restoring is 100% reversible in History
+      if (revisionsRef.current[0]?.snapshot !== current.markdown) {
+        commitHistoryCheckpoint(current.id, current.markdown, { kind: 'auto' });
+      }
+
+      commitHistoryCheckpoint(current.id, reconstructedText, {
+        kind: 'restore',
+        label: t('history.restoredLabel', { seq: revision.seq }),
+      });
+
+      const updatedNote: NoteRecord = {
+        ...current,
+        markdown: reconstructedText,
+        title: deriveNoteTitle(reconstructedText),
+        updatedAt: Date.now(),
+      };
+      setNotes((prev) =>
+        prev
+          .map((n) => (n.id === current.id ? updatedNote : n))
+          .sort((a, b) => b.updatedAt - a.updatedAt)
+      );
+      void saveNote(updatedNote);
+      setHistoryOpen(false);
+      showFeedback(t('history.feedbackRestored', { seq: revision.seq }));
+    },
+    [clearHistoryTimers, commitHistoryCheckpoint, showFeedback]
+  );
+
+  const handleCopyRevisionText = useCallback(
+    async (text: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        showFeedback(t('history.feedbackCopied'));
+      } catch {
+        showFeedback('Could not access clipboard');
+      }
+    },
+    [showFeedback]
   );
 
   const handleCreateNote = useCallback(() => {
+    flushActiveNoteCheckpoint();
     const fresh = createNoteRecord('');
     setNotes((prev) => [fresh, ...prev]);
     setActiveNoteId(fresh.id);
     void saveNote(fresh);
     showFeedback(t('notes.feedbackCreated'));
     window.setTimeout(() => editorFocusRef.current?.(), 40);
-  }, [showFeedback]);
+  }, [flushActiveNoteCheckpoint, showFeedback]);
 
   const handleDeleteNote = useCallback(
     (id: string) => {
+      if (id === activeNoteId) {
+        clearHistoryTimers();
+      }
       void deleteNoteFromDb(id);
       setNotes((prev) => {
         const remaining = prev.filter((n) => n.id !== id);
@@ -253,7 +499,7 @@ export default function App() {
       });
       showFeedback(t('notes.feedbackDeleted'));
     },
-    [activeNoteId, showFeedback]
+    [activeNoteId, clearHistoryTimers, showFeedback]
   );
 
   const handleExportActiveNote = useCallback(() => {
@@ -313,6 +559,7 @@ export default function App() {
           importedMarkdown = await file.text();
         }
 
+        flushActiveNoteCheckpoint();
         const newNote = createNoteRecord(importedMarkdown);
         await saveNote(newNote);
         setNotes((prev) => [newNote, ...prev]);
@@ -324,7 +571,7 @@ export default function App() {
         showFeedback(t('notes.feedbackImportFailed', { reason }));
       }
     },
-    [showFeedback]
+    [flushActiveNoteCheckpoint, showFeedback]
   );
 
   const persistThemePrefs = useCallback((next: ThemePreferences) => {
@@ -451,7 +698,7 @@ export default function App() {
             Folio
           </a>
 
-          {/* Zone 2: 4 clean single-line actions */}
+          {/* Zone 2: Clean single-line document actions */}
           <nav
             aria-label="Document actions"
             className="hidden items-center gap-6 text-sm font-medium text-[#525866] md:flex dark:text-[#9CA5B8]"
@@ -469,6 +716,13 @@ export default function App() {
               className="shrink-0 whitespace-nowrap transition-colors hover:text-[#111318] dark:hover:text-white"
             >
               {t('notes.openNavLabel')}
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenHistory}
+              className="shrink-0 whitespace-nowrap transition-colors hover:text-[#111318] dark:hover:text-white"
+            >
+              {t('history.navLabel')}
             </button>
             <button
               type="button"
@@ -557,6 +811,16 @@ export default function App() {
             </span>
             <button
               type="button"
+              onClick={handleOpenHistory}
+              className="underline decoration-[#CBD2DE] underline-offset-2 md:hidden"
+            >
+              {t('history.navLabel')}
+            </button>
+            <span className="md:hidden" aria-hidden="true">
+              ·
+            </span>
+            <button
+              type="button"
               onClick={() => setAppearanceOpen(true)}
               className="underline decoration-[#CBD2DE] underline-offset-2 md:hidden"
             >
@@ -581,11 +845,26 @@ export default function App() {
         open={notesDrawerOpen}
         notes={notes}
         activeNoteId={activeNote.id}
-        onSelectNote={setActiveNoteId}
+        onSelectNote={handleSelectNote}
         onCreateNote={handleCreateNote}
         onDeleteNote={handleDeleteNote}
         onTriggerImport={() => importInputRef.current?.click()}
         onClose={() => setNotesDrawerOpen(false)}
+      />
+
+      {/* Reverse-Delta Version History Drawer */}
+      <VersionHistoryDrawer
+        open={historyOpen}
+        noteTitle={activeNote.title}
+        currentMarkdown={activeNote.markdown}
+        revisions={revisions}
+        hasUncheckpointedChanges={
+          revisions.length > 0 && revisions[0].snapshot !== activeNote.markdown
+        }
+        onSaveSnapshot={handleSaveSnapshot}
+        onRestoreRevision={handleRestoreRevision}
+        onCopyText={(text) => void handleCopyRevisionText(text)}
+        onClose={() => setHistoryOpen(false)}
       />
 
       {/* Shortcuts & Drag Reference Modal */}

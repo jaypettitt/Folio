@@ -1,3 +1,5 @@
+import type { NoteRevision } from './versionHistory';
+
 export interface NoteRecord {
   id: string;
   title: string;
@@ -24,12 +26,15 @@ A calm space for writing notes, organizing ideas, and dropping in visual referen
 - [ ] Create your first blank note from the Notes drawer`;
 
 const DB_NAME = 'folio_notes_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const NOTES_STORE = 'notes';
 const ASSETS_STORE = 'assets';
+const REVISIONS_STORE = 'revisions';
+const REVISIONS_BY_NOTE_INDEX = 'by_noteId';
 
 const memoryNotes = new Map<string, NoteRecord>();
 const memoryAssets = new Map<string, StoredAssetRecord>();
+const memoryRevisions = new Map<string, NoteRevision>();
 
 /**
  * Derives a clean, human-readable note title from the first heading or
@@ -103,6 +108,14 @@ function openDb(): Promise<IDBDatabase | null> {
         if (!db.objectStoreNames.contains(ASSETS_STORE)) {
           db.createObjectStore(ASSETS_STORE, { keyPath: 'path' });
         }
+        if (!db.objectStoreNames.contains(REVISIONS_STORE)) {
+          const revStore = db.createObjectStore(REVISIONS_STORE, {
+            keyPath: 'id',
+          });
+          revStore.createIndex(REVISIONS_BY_NOTE_INDEX, 'noteId', {
+            unique: false,
+          });
+        }
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => resolve(null);
@@ -157,8 +170,15 @@ export async function saveNote(note: NoteRecord): Promise<boolean> {
 
 export async function deleteNote(id: string): Promise<boolean> {
   memoryNotes.delete(id);
+  for (const [revId, rev] of memoryRevisions.entries()) {
+    if (rev.noteId === id) {
+      memoryRevisions.delete(revId);
+    }
+  }
   const db = await openDb();
   if (!db) return true;
+
+  await deleteRevisionsForNote(id);
 
   return new Promise((resolve) => {
     try {
@@ -206,6 +226,96 @@ export async function saveAsset(path: string, dataUrl: string): Promise<boolean>
     try {
       const tx = db.transaction(ASSETS_STORE, 'readwrite');
       tx.objectStore(ASSETS_STORE).put(record);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+export async function listRevisions(noteId: string): Promise<NoteRevision[]> {
+  const db = await openDb();
+  if (!db) {
+    return Array.from(memoryRevisions.values())
+      .filter((r) => r.noteId === noteId)
+      .sort((a, b) => b.seq - a.seq);
+  }
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(REVISIONS_STORE, 'readonly');
+      const index = tx.objectStore(REVISIONS_STORE).index(REVISIONS_BY_NOTE_INDEX);
+      const req = index.getAll(IDBKeyRange.only(noteId));
+      req.onsuccess = () => {
+        const items = (req.result as NoteRevision[] | undefined) ?? [];
+        items.sort((a, b) => b.seq - a.seq);
+        resolve(items);
+      };
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
+/**
+ * Atomically persists mutated/new revisions and deletes any pruned IDs in a
+ * single IndexedDB transaction so reverse-delta links stay consistent.
+ */
+export async function commitRevisionBatch(
+  toSave: readonly NoteRevision[],
+  prunedIds: readonly string[] = []
+): Promise<boolean> {
+  for (const rev of toSave) {
+    memoryRevisions.set(rev.id, rev);
+  }
+  for (const id of prunedIds) {
+    memoryRevisions.delete(id);
+  }
+
+  const db = await openDb();
+  if (!db) return true;
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(REVISIONS_STORE, 'readwrite');
+      const store = tx.objectStore(REVISIONS_STORE);
+      for (const rev of toSave) {
+        store.put(rev);
+      }
+      for (const id of prunedIds) {
+        store.delete(id);
+      }
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+export async function deleteRevisionsForNote(noteId: string): Promise<boolean> {
+  for (const [revId, rev] of memoryRevisions.entries()) {
+    if (rev.noteId === noteId) {
+      memoryRevisions.delete(revId);
+    }
+  }
+  const db = await openDb();
+  if (!db) return true;
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(REVISIONS_STORE, 'readwrite');
+      const store = tx.objectStore(REVISIONS_STORE);
+      const index = store.index(REVISIONS_BY_NOTE_INDEX);
+      const req = index.getAllKeys(IDBKeyRange.only(noteId));
+      req.onsuccess = () => {
+        const keys = (req.result as IDBValidKey[] | undefined) ?? [];
+        for (const key of keys) {
+          store.delete(key);
+        }
+      };
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
     } catch {
