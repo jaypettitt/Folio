@@ -1,4 +1,5 @@
 import { Schema } from '@tiptap/pm/model';
+import { EditorState } from '@tiptap/pm/state';
 import { marked } from 'marked';
 import { describe, expect, it } from 'vitest';
 import {
@@ -15,6 +16,11 @@ import {
   sanitizeImageSrc,
   sanitizeLinkUrl,
 } from '../sanitize';
+import {
+  buildSurfaceClickTransaction,
+  classifySurfaceClickZone,
+  shouldAppendTrailingParagraph,
+} from '../surfaceClick';
 import { countMultilingualWords } from '../wordCount';
 
 describe('sanitizeLinkUrl', () => {
@@ -250,5 +256,89 @@ describe('pluggable ImageStorageAdapter', () => {
     expect(prosemirrorToMarkdown(doc, 'inline-base64', customAdapter)).toBe(
       '![Sketch](inline:attachments/sketch.png)'
     );
+  });
+});
+
+describe('surface click-anywhere-to-edit helpers', () => {
+  const schema = new Schema({
+    nodes: {
+      doc: { content: 'block+' },
+      paragraph: { group: 'block', content: 'inline*' },
+      codeBlock: { group: 'block', content: 'text*', code: true },
+      horizontalRule: { group: 'block', atom: true },
+      imageGallery: {
+        group: 'block',
+        atom: true,
+        attrs: { images: { default: [] } },
+      },
+      text: { group: 'inline' },
+    },
+  });
+
+  it('classifies above, beside, and below click zones relative to content bounds', () => {
+    const bounds = { top: 40, bottom: 200 };
+    expect(classifySurfaceClickZone(20, bounds)).toBe('above');
+    expect(classifySurfaceClickZone(120, bounds)).toBe('beside');
+    expect(classifySurfaceClickZone(240, bounds)).toBe('below');
+  });
+
+  it('focuses at the end of an empty or normal trailing paragraph without adding blank lines', () => {
+    const emptyDoc = schema.nodes.doc.create(null, [
+      schema.nodes.paragraph.create(),
+    ]);
+    const emptyState = EditorState.create({ doc: emptyDoc, schema });
+    const emptyTr = buildSurfaceClickTransaction(emptyState, 'below');
+    expect(emptyTr.docChanged).toBe(false);
+    expect(emptyTr.selection.from).toBe(1);
+
+    const populatedDoc = schema.nodes.doc.create(null, [
+      schema.nodes.paragraph.create(null, schema.text('Hello world')),
+    ]);
+    const populatedState = EditorState.create({ doc: populatedDoc, schema });
+    const belowTr = buildSurfaceClickTransaction(populatedState, 'below');
+    expect(belowTr.docChanged).toBe(false);
+    expect(belowTr.selection.from).toBe(12);
+
+    const aboveTr = buildSurfaceClickTransaction(populatedState, 'above');
+    expect(aboveTr.docChanged).toBe(false);
+    expect(aboveTr.selection.from).toBe(1);
+  });
+
+  it('appends a fresh empty paragraph when clicking below a trailing image collage, divider, or code block', () => {
+    const trailingNodes = [
+      schema.nodes.imageGallery.create({ images: [] }),
+      schema.nodes.horizontalRule.create(),
+      schema.nodes.codeBlock.create(null, schema.text('const x = 1;')),
+    ];
+
+    for (const trailingNode of trailingNodes) {
+      const doc = schema.nodes.doc.create(null, [trailingNode]);
+      const state = EditorState.create({ doc, schema });
+      expect(shouldAppendTrailingParagraph(state)).toBe(true);
+
+      const tr = buildSurfaceClickTransaction(state, 'below');
+      expect(tr.docChanged).toBe(true);
+      expect(tr.doc.childCount).toBe(2);
+      expect(tr.doc.lastChild?.type.name).toBe('paragraph');
+      expect(tr.selection.from).toBe(tr.doc.content.size - 1);
+
+      // Clicking below a second time now lands in that empty paragraph without adding another
+      const nextState = state.apply(tr);
+      expect(shouldAppendTrailingParagraph(nextState)).toBe(false);
+      const secondTr = buildSurfaceClickTransaction(nextState, 'below');
+      expect(secondTr.docChanged).toBe(false);
+      expect(secondTr.doc.childCount).toBe(2);
+    }
+  });
+
+  it('places the cursor at the resolved position when clicking in the horizontal margin beside a line', () => {
+    const doc = schema.nodes.doc.create(null, [
+      schema.nodes.paragraph.create(null, schema.text('First line')),
+      schema.nodes.paragraph.create(null, schema.text('Second line')),
+    ]);
+    const state = EditorState.create({ doc, schema });
+    const tr = buildSurfaceClickTransaction(state, 'beside', 13, 1);
+    expect(tr.docChanged).toBe(false);
+    expect(tr.selection.from).toBe(13);
   });
 });

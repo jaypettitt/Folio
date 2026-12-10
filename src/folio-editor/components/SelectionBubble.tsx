@@ -135,7 +135,7 @@ export const SelectionBubble: React.FC<SelectionBubbleProps> = ({
       onMouseDown={(e) => {
         e.preventDefault();
       }}
-      className="pointer-events-auto absolute top-0 left-0 z-20 flex items-center gap-0.5 rounded-lg border border-[#E2E6EE] bg-[#FFFFFF] px-1.5 py-1 shadow-[0_8px_24px_-6px_rgba(15,23,42,0.14)] transition-opacity duration-150 dark:border-[#2A303D] dark:bg-[#191D25] dark:shadow-[0_10px_28px_-6px_rgba(0,0,0,0.55)]"
+      className="pointer-events-auto cursor-default absolute top-0 left-0 z-20 flex items-center gap-0.5 rounded-lg border border-[#E2E6EE] bg-[#FFFFFF] px-1.5 py-1 shadow-[0_8px_24px_-6px_rgba(15,23,42,0.14)] transition-opacity duration-150 dark:border-[#2A303D] dark:bg-[#191D25] dark:shadow-[0_10px_28px_-6px_rgba(0,0,0,0.55)]"
     >
       {toolbarPrefs.bold && (
         <button
