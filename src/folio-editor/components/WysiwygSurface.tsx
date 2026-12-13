@@ -610,11 +610,14 @@ export const WysiwygSurface: React.FC<WysiwygSurfaceProps> = ({
           e.preventDefault();
           const linkEl = document.createElement('a');
           linkEl.href = safeUrl;
+          linkEl.style.display = 'none';
           if (/^https?:\/\//i.test(safeUrl)) {
             linkEl.target = '_blank';
             linkEl.rel = 'noopener noreferrer nofollow';
           }
+          document.body.appendChild(linkEl);
           linkEl.click();
+          linkEl.remove();
           return;
         }
       }

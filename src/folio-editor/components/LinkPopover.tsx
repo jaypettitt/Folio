@@ -41,6 +41,7 @@ export const LinkPopover: React.FC<LinkPopoverProps> = ({
   const [popover, setPopover] = useState<PopoverState | null>(null);
   const [copied, setCopied] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const isInteractingRef = useRef(false);
   const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -130,6 +131,7 @@ export const LinkPopover: React.FC<LinkPopoverProps> = ({
 
     const handleBlur = () => {
       window.requestAnimationFrame(() => {
+        if (isInteractingRef.current) return;
         const active = document.activeElement;
         if (
           active &&
@@ -142,6 +144,10 @@ export const LinkPopover: React.FC<LinkPopoverProps> = ({
       });
     };
 
+    const handlePointerUp = () => {
+      isInteractingRef.current = false;
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setPopover(null);
@@ -152,6 +158,8 @@ export const LinkPopover: React.FC<LinkPopoverProps> = ({
     editor.on('transaction', update);
     editor.on('focus', update);
     editor.on('blur', handleBlur);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('resize', update);
 
@@ -162,6 +170,8 @@ export const LinkPopover: React.FC<LinkPopoverProps> = ({
       editor.off('transaction', update);
       editor.off('focus', update);
       editor.off('blur', handleBlur);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('resize', update);
     };
@@ -213,7 +223,13 @@ export const LinkPopover: React.FC<LinkPopoverProps> = ({
       style={{
         transform: `translate3d(${popover.left}px, ${popover.top}px, 0) translateX(-50%)`,
       }}
-      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => {
+        e.preventDefault();
+      }}
+      onPointerDown={(e) => {
+        isInteractingRef.current = true;
+        e.stopPropagation();
+      }}
       onClick={(e) => e.stopPropagation()}
       className="pointer-events-auto cursor-default absolute top-0 left-0 z-20 flex max-w-[min(340px,calc(100%-16px))] items-center gap-1 rounded-lg border border-[#E2E6EE] bg-[#FFFFFF] px-2 py-1 shadow-[0_8px_24px_-6px_rgba(15,23,42,0.16)] transition-opacity duration-150 dark:border-[#2A303D] dark:bg-[#191D25] dark:shadow-[0_10px_28px_-6px_rgba(0,0,0,0.58)]"
     >
