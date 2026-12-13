@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link2, Trash2, X } from 'lucide-react';
+import { ExternalLink, Link2, Trash2, X } from 'lucide-react';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { sanitizeLinkUrl } from '../sanitize';
 
@@ -75,14 +75,35 @@ export const LinkModal: React.FC<LinkModalProps> = ({
             <Link2 className="h-4 w-4 text-[#2563EB] dark:text-[#60A5FA]" />
             <span>{initialUrl ? 'Edit link' : 'Insert link'}</span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex h-7 w-7 items-center justify-center rounded-md text-[#6B7280] transition-colors hover:bg-[#F1F3F7] hover:text-[#111318] dark:text-[#9CA3AF] dark:hover:bg-[#232834] dark:hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            {sanitizeLinkUrl(url.trim()) && (
+              <a
+                href={sanitizeLinkUrl(url.trim()) ?? undefined}
+                target={
+                  /^https?:\/\//i.test(sanitizeLinkUrl(url.trim()) ?? '')
+                    ? '_blank'
+                    : undefined
+                }
+                rel={
+                  /^https?:\/\//i.test(sanitizeLinkUrl(url.trim()) ?? '')
+                    ? 'noopener noreferrer nofollow'
+                    : undefined
+                }
+                className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#2563EB] transition-colors hover:bg-[#EFF4FF] dark:text-[#60A5FA] dark:hover:bg-[#1E2E4A]"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>Open</span>
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-[#6B7280] transition-colors hover:bg-[#F1F3F7] hover:text-[#111318] dark:text-[#9CA3AF] dark:hover:bg-[#232834] dark:hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="space-y-3">

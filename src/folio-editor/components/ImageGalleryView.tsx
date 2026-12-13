@@ -76,6 +76,11 @@ export const ImageGalleryView: React.FC<NodeViewProps> = ({
   );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const inlineAltInputRef = useRef<HTMLInputElement | null>(null);
+  const imagesRef = useRef(images);
+  imagesRef.current = images;
+  const updateAttributesRef = useRef(updateAttributes);
+  updateAttributesRef.current = updateAttributes;
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dropOverIdx, setDropOverIdx] = useState<number | null>(null);
   const [isExternalFileOver, setIsExternalFileOver] = useState(false);
@@ -94,22 +99,23 @@ export const ImageGalleryView: React.FC<NodeViewProps> = ({
     const el = e.currentTarget;
     if (el.naturalWidth > 0 && el.naturalHeight > 0) {
       const measured = Number((el.naturalWidth / el.naturalHeight).toFixed(4));
-      const curr = images[idx];
+      const curr = imagesRef.current[idx];
       if (curr && Math.abs((curr.aspectRatio || 1.5) - measured) > 0.04) {
-        const next = images.map((item, i) =>
+        const next = imagesRef.current.map((item, i) =>
           i === idx ? { ...item, aspectRatio: measured } : item
         );
-        updateAttributes({ images: next });
+        updateAttributesRef.current({ images: next });
       }
     }
   };
 
   const handleUpdateAlt = (idx: number, nextAlt: string) => {
     const trimmed = nextAlt.trim();
-    const next = images.map((item, i) =>
+    const next = imagesRef.current.map((item, i) =>
       i === idx ? { ...item, alt: trimmed } : item
     );
-    updateAttributes({ images: next });
+    imagesRef.current = next;
+    updateAttributesRef.current({ images: next });
     options.onImageFeedback?.(
       trimmed ? 'Updated image alt text' : 'Cleared image alt text'
     );
@@ -180,7 +186,11 @@ export const ImageGalleryView: React.FC<NodeViewProps> = ({
   const openInlineAltEditor = (idx: number, e: React.MouseEvent) => {
     e.stopPropagation();
     setEditingAltIdx(idx);
-    setAltDraft(images[idx]?.alt ?? '');
+    setAltDraft(imagesRef.current[idx]?.alt ?? '');
+    window.requestAnimationFrame(() => {
+      inlineAltInputRef.current?.focus();
+      inlineAltInputRef.current?.select();
+    });
   };
 
   const commitInlineAlt = (idx: number) => {
@@ -339,7 +349,10 @@ export const ImageGalleryView: React.FC<NodeViewProps> = ({
                     </button>
 
                     {!isEditingAlt && (
-                      <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100">
+                      <div
+                        data-folio-gallery-control="true"
+                        className="absolute top-2 right-2 flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100"
+                      >
                         {images.length > 1 && index > 0 && (
                           <button
                             type="button"
@@ -380,66 +393,29 @@ export const ImageGalleryView: React.FC<NodeViewProps> = ({
                       </div>
                     )}
 
-                    {isEditingAlt ? (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          commitInlineAlt(index);
-                        }}
-                        onClick={(e) => e.stopPropagation()}
-                        className="absolute right-2 bottom-2 left-2 z-20 flex items-center gap-1.5 rounded-lg bg-[#0E1015]/90 p-1.5 backdrop-blur-sm"
-                      >
-                        <input
-                          type="text"
-                          autoFocus
-                          aria-label="Image alternative text description"
-                          value={altDraft}
-                          onChange={(e) => setAltDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Escape') {
-                              e.stopPropagation();
-                              setEditingAltIdx(null);
-                            }
-                          }}
-                          placeholder="Describe this image for screen readers…"
-                          className="min-w-0 flex-1 rounded bg-white/12 px-2 py-1 text-xs text-white placeholder-white/60 focus:bg-white/20 focus:outline-none"
-                        />
-                        <button
-                          type="submit"
-                          aria-label="Save alt text"
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-[#2563EB] text-white hover:bg-[#1D4ED8]"
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="Cancel editing alt text"
-                          onClick={() => setEditingAltIdx(null)}
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-white/10 text-white hover:bg-white/20"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </form>
-                    ) : (
-                      <button
-                        type="button"
-                        aria-label={
-                          img.alt
-                            ? `Edit alt text (currently: ${img.alt})`
-                            : 'Add alt text description'
-                        }
-                        title={
-                          img.alt
-                            ? `Alt: ${img.alt} (click to edit)`
-                            : 'Add alt text description'
-                        }
-                        onClick={(e) => openInlineAltEditor(index, e)}
-                        className="absolute bottom-2 left-2 flex h-7 items-center rounded-md bg-[#0E1015]/72 px-2 text-[11px] font-medium text-white opacity-0 backdrop-blur-xs transition-opacity duration-150 hover:bg-[#0E1015]/92 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-white whitespace-nowrap"
-                      >
-                        {img.alt ? 'Alt ✓' : '+ Alt'}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      data-folio-gallery-control="true"
+                      aria-label={
+                        img.alt
+                          ? `Edit alt text (currently: ${img.alt})`
+                          : 'Add alt text description'
+                      }
+                      title={
+                        img.alt
+                          ? `Alt: ${img.alt} (click to edit)`
+                          : 'Add alt text description'
+                      }
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => openInlineAltEditor(index, e)}
+                      className={`absolute bottom-2 left-2 flex h-7 items-center rounded-md px-2 text-[11px] font-medium text-white backdrop-blur-xs transition-opacity duration-150 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-white whitespace-nowrap ${
+                        isEditingAlt
+                          ? 'bg-[#2563EB] opacity-100'
+                          : 'bg-[#0E1015]/72 opacity-0 hover:bg-[#0E1015]/92 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100'
+                      }`}
+                    >
+                      {img.alt ? 'Alt ✓' : '+ Alt'}
+                    </button>
                   </div>
                 );
               })}
@@ -448,9 +424,68 @@ export const ImageGalleryView: React.FC<NodeViewProps> = ({
         })}
       </div>
 
+      {editingAltIdx !== null && images[editingAltIdx] && (
+        <form
+          data-folio-alt-editor="true"
+          onSubmit={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            commitInlineAlt(editingAltIdx);
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          className="mt-2 flex items-center gap-2 rounded-lg border border-[#DCE1EB] bg-[#F7F8FA] px-2.5 py-2 dark:border-[#2A303D] dark:bg-[#1B202B]"
+        >
+          <label
+            htmlFor={`inline-alt-input-${images[editingAltIdx].id}`}
+            className="shrink-0 whitespace-nowrap text-xs font-medium text-[#4B5563] dark:text-[#A4AEBF]"
+          >
+            {images.length > 1
+              ? `Image ${editingAltIdx + 1} alt`
+              : 'Alt text'}
+          </label>
+          <input
+            ref={inlineAltInputRef}
+            id={`inline-alt-input-${images[editingAltIdx].id}`}
+            type="text"
+            aria-label="Image alternative text description"
+            value={altDraft}
+            onChange={(e) => setAltDraft(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setEditingAltIdx(null);
+              }
+            }}
+            placeholder="Describe this image for screen readers and Markdown…"
+            className="min-w-0 flex-1 select-text cursor-text rounded-md border border-[#DCE1EB] bg-white px-2.5 py-1.5 text-xs text-[#181B22] placeholder-[#8A93A4] focus:border-[#2563EB] focus:outline-none dark:border-[#2F3748] dark:bg-[#14171E] dark:text-[#E7EAF0] dark:placeholder-[#6C778C] dark:focus:border-[#60A5FA]"
+          />
+          <button
+            type="submit"
+            aria-label="Save alt text"
+            className="flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[#2563EB] px-2.5 text-xs font-medium text-white transition-colors hover:bg-[#1D4ED8]"
+          >
+            <Check className="h-3.5 w-3.5" />
+            <span>Save</span>
+          </button>
+          <button
+            type="button"
+            aria-label="Cancel editing alt text"
+            onClick={() => setEditingAltIdx(null)}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#DCE1EB] bg-white text-[#4B5563] transition-colors hover:bg-[#EEF1F6] dark:border-[#2F3748] dark:bg-[#14171E] dark:text-[#A4AEBF] dark:hover:bg-[#232936]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </form>
+      )}
+
       {editingAltIdx === null && (
         <button
           type="button"
+          data-folio-gallery-control="true"
+          onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
             fileInputRef.current?.click();

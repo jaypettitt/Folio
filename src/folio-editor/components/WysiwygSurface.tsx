@@ -28,11 +28,13 @@ import {
   getHandleBounds,
   moveDraggableBlock,
 } from '../blockDrag';
+import { sanitizeLinkUrl } from '../sanitize';
 import {
   buildSurfaceClickTransaction,
   classifySurfaceClickZone,
 } from '../surfaceClick';
 import type { ToolbarPreferences } from '../toolbarConfig';
+import { LinkPopover } from './LinkPopover';
 import { SelectionBubble } from './SelectionBubble';
 
 export interface EditorOverlayContext {
@@ -599,6 +601,25 @@ export const WysiwygSurface: React.FC<WysiwygSurfaceProps> = ({
   };
 
   const handleSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    // Allow Ctrl+Click / Cmd+Click directly on any rendered link to follow it
+    if ((e.ctrlKey || e.metaKey) && e.target instanceof Element) {
+      const anchor = e.target.closest('a');
+      if (anchor && editor.view.dom.contains(anchor)) {
+        const safeUrl = sanitizeLinkUrl(anchor.getAttribute('href') ?? '');
+        if (safeUrl) {
+          e.preventDefault();
+          const linkEl = document.createElement('a');
+          linkEl.href = safeUrl;
+          if (/^https?:\/\//i.test(safeUrl)) {
+            linkEl.target = '_blank';
+            linkEl.rel = 'noopener noreferrer nofollow';
+          }
+          linkEl.click();
+          return;
+        }
+      }
+    }
+
     const start = surfacePointerDownRef.current;
     surfacePointerDownRef.current = null;
     if (!start || isDraggingBlockRef.current || !editor.isEditable) return;
@@ -835,6 +856,14 @@ export const WysiwygSurface: React.FC<WysiwygSurfaceProps> = ({
         containerRef={containerRef}
         toolbarPrefs={toolbarPrefs}
         onOpenLinkModal={onOpenLinkModal}
+      />
+
+      {/* Floating Link Popover when Caret Is Inside a Link */}
+      <LinkPopover
+        editor={editor}
+        containerRef={containerRef}
+        onOpenLinkModal={onOpenLinkModal}
+        onFeedback={onBlockFeedback}
       />
 
       {/* Optional Host-Provided Overlays (e.g. slash menus, task popovers) */}

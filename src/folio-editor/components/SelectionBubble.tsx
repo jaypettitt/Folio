@@ -3,6 +3,7 @@ import type { Editor } from '@tiptap/react';
 import {
   Bold,
   Code,
+  ExternalLink,
   Italic,
   Link2,
   Strikethrough,
@@ -10,6 +11,7 @@ import {
   Unlink,
 } from 'lucide-react';
 import { tEditor } from '../i18n';
+import { sanitizeLinkUrl } from '../sanitize';
 import { type ToolbarPreferences, hasVisibleInGroup } from '../toolbarConfig';
 
 export interface SelectionBubbleProps {
@@ -107,6 +109,9 @@ export const SelectionBubble: React.FC<SelectionBubbleProps> = ({
   if (!pos) return null;
 
   const isLink = editor.isActive('link');
+  const safeLinkHref = isLink
+    ? sanitizeLinkUrl(String(editor.getAttributes('link').href ?? ''))
+    : null;
   const showFormatGroup = hasVisibleInGroup(toolbarPrefs, [
     'bold',
     'italic',
@@ -218,6 +223,22 @@ export const SelectionBubble: React.FC<SelectionBubbleProps> = ({
         >
           <Link2 className="h-3.5 w-3.5" />
         </button>
+      )}
+      {safeLinkHref && (
+        <a
+          href={safeLinkHref}
+          target={/^https?:\/\//i.test(safeLinkHref) ? '_blank' : undefined}
+          rel={
+            /^https?:\/\//i.test(safeLinkHref)
+              ? 'noopener noreferrer nofollow'
+              : undefined
+          }
+          title={`Open ${safeLinkHref}`}
+          aria-label="Open link"
+          className="flex h-7 w-7 items-center justify-center rounded-md text-[#475060] transition-colors hover:bg-[#F3F5F8] hover:text-[#2563EB] dark:text-[#AEB6C5] dark:hover:bg-[#242934] dark:hover:text-[#60A5FA]"
+        >
+          <ExternalLink className="h-3.5 w-3.5" />
+        </a>
       )}
       {isLink && (
         <button

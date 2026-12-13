@@ -29,6 +29,7 @@ export {
   type ImageLightboxProps,
 } from './components/ImageLightbox';
 export { LinkModal, type LinkModalProps } from './components/LinkModal';
+export { LinkPopover, type LinkPopoverProps } from './components/LinkPopover';
 
 export { useDialogFocus } from './hooks/useDialogFocus';
 

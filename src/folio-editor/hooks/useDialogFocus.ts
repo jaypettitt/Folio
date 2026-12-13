@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -19,6 +19,9 @@ export function useDialogFocus(
   onClose: () => void,
   initialFocusRef?: RefObject<HTMLElement | null>
 ) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
 
@@ -26,7 +29,7 @@ export function useDialogFocus(
 
     const focusInitial = () => {
       if (initialFocusRef?.current) {
-        initialFocusRef.current.focus();
+        initialFocusRef.current.focus({ preventScroll: true });
         return;
       }
       const container = containerRef.current;
@@ -34,18 +37,19 @@ export function useDialogFocus(
       const focusables =
         container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
       if (focusables.length > 0) {
-        focusables[0].focus();
+        focusables[0].focus({ preventScroll: true });
       } else {
-        container.focus();
+        container.focus({ preventScroll: true });
       }
     };
 
     const raf = requestAnimationFrame(focusInitial);
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -82,9 +86,17 @@ export function useDialogFocus(
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('keydown', handleKeyDown);
-      if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        requestAnimationFrame(() => previouslyFocused.focus());
+      if (
+        previouslyFocused &&
+        previouslyFocused.isConnected &&
+        typeof previouslyFocused.focus === 'function'
+      ) {
+        requestAnimationFrame(() => {
+          if (previouslyFocused.isConnected) {
+            previouslyFocused.focus({ preventScroll: true });
+          }
+        });
       }
     };
-  }, [open, containerRef, onClose, initialFocusRef]);
+  }, [open, containerRef, initialFocusRef]);
 }

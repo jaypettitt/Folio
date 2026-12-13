@@ -90,7 +90,26 @@ export const ImageGallery = Node.create<ImageGalleryOptions>({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(ImageGalleryView);
+    return ReactNodeViewRenderer(ImageGalleryView, {
+      stopEvent: ({ event }) => {
+        const target = event.target as HTMLElement | null;
+        if (!target) return false;
+        if (target.closest('input, textarea, [data-folio-alt-editor]')) {
+          return true;
+        }
+        if (
+          target.closest('[data-folio-gallery-control]') &&
+          (event.type === 'mousedown' ||
+            event.type === 'pointerdown' ||
+            event.type === 'click' ||
+            event.type === 'keydown' ||
+            event.type === 'keyup')
+        ) {
+          return true;
+        }
+        return false;
+      },
+    });
   },
 
   addCommands() {
