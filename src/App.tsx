@@ -1,4 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { JSONContent } from '@tiptap/core';
+import type { Editor } from '@tiptap/react';
+import { ChevronDown, FileCode2, FileText } from 'lucide-react';
 import { AppearanceModal } from './components/AppearanceModal';
 import { CustomizeToolbarModal } from './components/CustomizeToolbarModal';
 import { NotesDrawer } from './components/NotesDrawer';
@@ -24,21 +27,37 @@ import {
   getStoredAssetDataUrl,
   getThemeScheme,
   hydrateAssetCache,
+  markdownToHtml,
+  parseHtmlWithEditorSchema,
   parseThemePreferences,
   parseToolbarPreferences,
+  prosemirrorToMarkdown,
   registerImportedAsset,
   setAssetPersistenceHandler,
 } from './folio-editor';
 import { t } from './i18n/messages';
+import {
+  EMPTY_PROSEMIRROR_DOC,
+  buildPortableHtmlDocument,
+  countImagesInDocJson,
+  deriveTitleFromDocJson,
+  docJsonToReadableText,
+  isValidProseMirrorDoc,
+  parseImportedHtmlDocument,
+  remapAssetPathsInDocJson,
+  sanitizeProseMirrorDoc,
+} from './storage/htmlDocument';
 import {
   buildNoteExportPayload,
   parseImportedZipBundle,
 } from './storage/noteBundle';
 import {
   type NoteRecord,
+  WELCOME_NOTE_JSON,
   WELCOME_NOTE_MARKDOWN,
   commitRevisionBatch,
   createNoteRecord,
+  createNoteRecordFromJson,
   deleteNote as deleteNoteFromDb,
   deriveNoteTitle,
   listNotes,
@@ -46,9 +65,11 @@ import {
   loadAllAssets,
   saveAsset,
   saveNote,
+  slugifyFilename,
 } from './storage/noteStore';
 import {
   type NoteRevision,
+  type RevisionFormat,
   type RevisionKind,
   appendRevision,
 } from './storage/versionHistory';
@@ -59,9 +80,19 @@ const THEME_STYLE_ELEMENT_ID = 'folio-custom-theme';
 const HISTORY_IDLE_MS = 25_000;
 const HISTORY_MAX_WAIT_MS = 120_000;
 
+function getSerializedNotePayload(note: NoteRecord): {
+  payload: string;
+  format: RevisionFormat;
+} {
+  if (note.docJson) {
+    return { payload: JSON.stringify(note.docJson), format: 'json' };
+  }
+  return { payload: note.markdown, format: 'markdown' };
+}
+
 export default function App() {
   const [notes, setNotes] = useState<NoteRecord[]>(() => [
-    createNoteRecord(WELCOME_NOTE_MARKDOWN),
+    createNoteRecordFromJson(WELCOME_NOTE_JSON, WELCOME_NOTE_MARKDOWN),
   ]);
   const [activeNoteId, setActiveNoteId] = useState<string>(() => notes[0].id);
   const [libraryReady, setLibraryReady] = useState(false);
@@ -71,6 +102,7 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [customizeToolbarOpen, setCustomizeToolbarOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [revisions, setRevisions] = useState<NoteRevision[]>([]);
 
   const [themePrefs, setThemePrefs] = useState<ThemePreferences>(() => {
@@ -96,9 +128,45 @@ export default function App() {
   const revisionsRef = useRef<NoteRevision[]>([]);
   revisionsRef.current = revisions;
   const revisionsNoteIdRef = useRef<string | null>(null);
-  const baselineMarkdownRef = useRef<string | null>(null);
+  const baselinePayloadRef = useRef<{
+    payload: string;
+    format: RevisionFormat;
+  } | null>(null);
   const editorFocusRef = useRef<(() => void) | null>(null);
+  const editorInstanceRef = useRef<Editor | null>(null);
+  const [editorReadyTick, setEditorReadyTick] = useState(0);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const handleEditorReady = useCallback((instance: Editor | null) => {
+    editorInstanceRef.current = instance;
+    if (instance) {
+      setEditorReadyTick((n) => n + 1);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const closeOnClick = (e: MouseEvent) => {
+      if (
+        exportMenuRef.current &&
+        !exportMenuRef.current.contains(e.target as Node)
+      ) {
+        setExportMenuOpen(false);
+      }
+    };
+    const closeOnKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setExportMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', closeOnClick);
+    window.addEventListener('keydown', closeOnKey);
+    return () => {
+      window.removeEventListener('mousedown', closeOnClick);
+      window.removeEventListener('keydown', closeOnKey);
+    };
+  }, [exportMenuOpen]);
 
   const showFeedback = useCallback((message: string) => {
     setFeedback(message);
@@ -144,18 +212,20 @@ export default function App() {
         setActiveNoteId(preferredId);
       } else {
         // Migrate any existing single-note content from earlier localStorage builds
-        let initialMarkdown = WELCOME_NOTE_MARKDOWN;
+        let legacyMarkdown: string | null = null;
         try {
           const legacy = localStorage.getItem(LEGACY_NOTE_KEY);
           if (legacy && legacy.trim().length > 0) {
-            initialMarkdown = legacy;
+            legacyMarkdown = legacy;
             localStorage.removeItem(LEGACY_NOTE_KEY);
           }
         } catch {
           // Ignore storage errors
         }
 
-        const firstNote = createNoteRecord(initialMarkdown);
+        const firstNote = legacyMarkdown
+          ? createNoteRecord(legacyMarkdown)
+          : createNoteRecordFromJson(WELCOME_NOTE_JSON, WELCOME_NOTE_MARKDOWN);
         await saveNote(firstNote);
         if (cancelled) return;
         setNotes([firstNote]);
@@ -215,6 +285,26 @@ export default function App() {
   const activeNoteRef = useRef<NoteRecord>(activeNote);
   activeNoteRef.current = activeNote;
 
+  // Seamlessly upgrade any legacy Markdown-only note to canonical ProseMirror JSON once editor schema is ready
+  useEffect(() => {
+    const editor = editorInstanceRef.current;
+    if (!libraryReady || !editor || !activeNote || activeNote.docJson) return;
+
+    const migratedJson = parseHtmlWithEditorSchema(
+      editor,
+      markdownToHtml(activeNote.markdown)
+    );
+    const migratedNote: NoteRecord = {
+      ...activeNote,
+      docJson: migratedJson,
+      title: deriveTitleFromDocJson(migratedJson),
+    };
+    setNotes((prev) =>
+      prev.map((n) => (n.id === migratedNote.id ? migratedNote : n))
+    );
+    void saveNote(migratedNote);
+  }, [activeNote, editorReadyTick, libraryReady]);
+
   const clearHistoryTimers = useCallback(() => {
     if (historyIdleTimerRef.current) {
       window.clearTimeout(historyIdleTimerRef.current);
@@ -234,8 +324,8 @@ export default function App() {
   const commitHistoryCheckpoint = useCallback(
     (
       noteId: string,
-      markdown: string,
-      options: { kind: RevisionKind; label?: string }
+      payload: string,
+      options: { kind: RevisionKind; format: RevisionFormat; label?: string }
     ): NoteRevision | null => {
       if (revisionsNoteIdRef.current !== noteId) return null;
 
@@ -246,15 +336,16 @@ export default function App() {
 
       if (
         working.length === 0 &&
-        baselineMarkdownRef.current !== null &&
-        baselineMarkdownRef.current !== markdown
+        baselinePayloadRef.current !== null &&
+        baselinePayloadRef.current.payload !== payload
       ) {
         const baselineResult = appendRevision(
           working,
           noteId,
-          baselineMarkdownRef.current,
+          baselinePayloadRef.current.payload,
           {
             kind: 'auto',
+            format: baselinePayloadRef.current.format,
             label: t('history.initialLabel'),
             now: now - 1000,
           }
@@ -267,12 +358,13 @@ export default function App() {
       }
 
       const latestSnapshot = working[0]?.snapshot;
-      if (options.kind === 'auto' && latestSnapshot === markdown) {
+      if (options.kind === 'auto' && latestSnapshot === payload) {
         return null;
       }
 
-      const result = appendRevision(working, noteId, markdown, {
+      const result = appendRevision(working, noteId, payload, {
         kind: options.kind,
+        format: options.format,
         label: options.label,
         now,
       });
@@ -294,7 +386,8 @@ export default function App() {
     clearHistoryTimers();
     const current = activeNoteRef.current;
     if (!current || revisionsNoteIdRef.current !== current.id) return;
-    commitHistoryCheckpoint(current.id, current.markdown, { kind: 'auto' });
+    const { payload, format } = getSerializedNotePayload(current);
+    commitHistoryCheckpoint(current.id, payload, { kind: 'auto', format });
   }, [clearHistoryTimers, commitHistoryCheckpoint]);
 
   // Load persisted reverse-delta revisions whenever the active note changes
@@ -302,7 +395,7 @@ export default function App() {
     if (!libraryReady || !activeNote.id) return;
     let cancelled = false;
     const noteId = activeNote.id;
-    const initialMarkdown = activeNote.markdown;
+    const initialSerialized = getSerializedNotePayload(activeNote);
 
     revisionsNoteIdRef.current = null;
     setRevisions([]);
@@ -310,7 +403,8 @@ export default function App() {
     void listRevisions(noteId).then((loaded) => {
       if (cancelled) return;
       revisionsNoteIdRef.current = noteId;
-      baselineMarkdownRef.current = loaded.length === 0 ? initialMarkdown : null;
+      baselinePayloadRef.current =
+        loaded.length === 0 ? initialSerialized : null;
       revisionsRef.current = loaded;
       setRevisions(loaded);
     });
@@ -318,6 +412,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeNote.id, libraryReady]);
 
   // Flush any pending auto-checkpoint if the tab is hidden or closing
@@ -349,14 +444,20 @@ export default function App() {
     }
   }, [flushActiveNoteCheckpoint]);
 
-  const handleNoteContentChange = useCallback(
-    (nextMarkdown: string) => {
-      const targetId = activeNote.id;
+  const handleNoteJsonChange = useCallback(
+    (nextJson: JSONContent) => {
+      const current = activeNoteRef.current;
+      const targetId = current.id;
       const now = Date.now();
+      const editor = editorInstanceRef.current;
+      const derivedMarkdown = editor
+        ? prosemirrorToMarkdown(editor.state.doc, 'asset-ref')
+        : docJsonToReadableText(nextJson);
       const updatedNote: NoteRecord = {
-        ...activeNote,
-        markdown: nextMarkdown,
-        title: deriveNoteTitle(nextMarkdown),
+        ...current,
+        docJson: nextJson,
+        markdown: derivedMarkdown,
+        title: deriveTitleFromDocJson(nextJson),
         updatedAt: now,
       };
 
@@ -375,7 +476,7 @@ export default function App() {
 
       scheduleHistoryCheckpoint();
     },
-    [activeNote, scheduleHistoryCheckpoint]
+    [scheduleHistoryCheckpoint]
   );
 
   const handleSelectNote = useCallback(
@@ -390,17 +491,24 @@ export default function App() {
 
   const handleOpenHistory = useCallback(() => {
     const current = activeNoteRef.current;
+    const currentSerialized = getSerializedNotePayload(current);
     if (
       revisionsNoteIdRef.current === current.id &&
       revisionsRef.current.length === 0 &&
-      baselineMarkdownRef.current !== null &&
-      baselineMarkdownRef.current !== current.markdown
+      baselinePayloadRef.current !== null &&
+      baselinePayloadRef.current.payload !== currentSerialized.payload
     ) {
-      const seeded = appendRevision([], current.id, baselineMarkdownRef.current, {
-        kind: 'auto',
-        label: t('history.initialLabel'),
-        now: current.createdAt || Date.now() - 1000,
-      });
+      const seeded = appendRevision(
+        [],
+        current.id,
+        baselinePayloadRef.current.payload,
+        {
+          kind: 'auto',
+          format: baselinePayloadRef.current.format,
+          label: t('history.initialLabel'),
+          now: current.createdAt || Date.now() - 1000,
+        }
+      );
       revisionsRef.current = seeded.revisions;
       setRevisions(seeded.revisions);
       void commitRevisionBatch(seeded.toSave, seeded.prunedIds);
@@ -412,8 +520,10 @@ export default function App() {
     (label?: string) => {
       clearHistoryTimers();
       const current = activeNoteRef.current;
-      const saved = commitHistoryCheckpoint(current.id, current.markdown, {
+      const { payload, format } = getSerializedNotePayload(current);
+      const saved = commitHistoryCheckpoint(current.id, payload, {
         kind: 'manual',
+        format,
         label,
       });
       if (saved) {
@@ -424,24 +534,60 @@ export default function App() {
   );
 
   const handleRestoreRevision = useCallback(
-    (revision: NoteRevision, reconstructedText: string) => {
+    (revision: NoteRevision, reconstructedPayload: string) => {
       clearHistoryTimers();
       const current = activeNoteRef.current;
+      const currentSerialized = getSerializedNotePayload(current);
 
       // Save the current draft first so even restoring is 100% reversible in History
-      if (revisionsRef.current[0]?.snapshot !== current.markdown) {
-        commitHistoryCheckpoint(current.id, current.markdown, { kind: 'auto' });
+      if (revisionsRef.current[0]?.snapshot !== currentSerialized.payload) {
+        commitHistoryCheckpoint(current.id, currentSerialized.payload, {
+          kind: 'auto',
+          format: currentSerialized.format,
+        });
       }
 
-      commitHistoryCheckpoint(current.id, reconstructedText, {
+      let restoredDocJson: JSONContent | undefined;
+      let restoredMarkdown = reconstructedPayload;
+      let restoredFormat: RevisionFormat = revision.format ?? 'markdown';
+
+      if (
+        restoredFormat === 'json' ||
+        reconstructedPayload.trimStart().startsWith('{"type":"doc"')
+      ) {
+        try {
+          const parsed: unknown = JSON.parse(reconstructedPayload);
+          if (isValidProseMirrorDoc(parsed)) {
+            restoredDocJson = sanitizeProseMirrorDoc(parsed);
+            restoredMarkdown = docJsonToReadableText(restoredDocJson);
+            restoredFormat = 'json';
+          }
+        } catch {
+          // Fall back to Markdown restore below
+        }
+      }
+
+      if (!restoredDocJson) {
+        const editor = editorInstanceRef.current;
+        restoredDocJson = editor
+          ? parseHtmlWithEditorSchema(editor, markdownToHtml(reconstructedPayload))
+          : EMPTY_PROSEMIRROR_DOC;
+        restoredMarkdown = reconstructedPayload;
+        restoredFormat = 'json';
+      }
+
+      const restoredPayload = JSON.stringify(restoredDocJson);
+      commitHistoryCheckpoint(current.id, restoredPayload, {
         kind: 'restore',
+        format: restoredFormat,
         label: t('history.restoredLabel', { seq: revision.seq }),
       });
 
       const updatedNote: NoteRecord = {
         ...current,
-        markdown: reconstructedText,
-        title: deriveNoteTitle(reconstructedText),
+        docJson: restoredDocJson,
+        markdown: restoredMarkdown,
+        title: deriveTitleFromDocJson(restoredDocJson),
         updatedAt: Date.now(),
       };
       setNotes((prev) =>
@@ -502,10 +648,40 @@ export default function App() {
     [activeNoteId, clearHistoryTimers, showFeedback]
   );
 
-  const handleExportActiveNote = useCallback(() => {
+  const handleExportHtmlNote = useCallback(() => {
+    setExportMenuOpen(false);
+    const docJson =
+      activeNote.docJson ??
+      (editorInstanceRef.current
+        ? editorInstanceRef.current.getJSON()
+        : EMPTY_PROSEMIRROR_DOC);
+    const html = buildPortableHtmlDocument({
+      title: activeNote.title,
+      docJson,
+      resolveAssetDataUrl: getStoredAssetDataUrl,
+    });
+    const filename = `${slugifyFilename(activeNote.title)}.html`;
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+
+    showFeedback(t('notes.feedbackExportedHtml', { filename }));
+  }, [activeNote, showFeedback]);
+
+  const handleExportMarkdownNote = useCallback(() => {
+    setExportMenuOpen(false);
+    const liveMarkdown = editorInstanceRef.current
+      ? prosemirrorToMarkdown(editorInstanceRef.current.state.doc, 'asset-ref')
+      : activeNote.markdown;
     const payload = buildNoteExportPayload(
       activeNote.title,
-      activeNote.markdown,
+      liveMarkdown,
       getStoredAssetDataUrl
     );
     const blobBytes = new Uint8Array(payload.data);
@@ -540,9 +716,53 @@ export default function App() {
       if (!file) return;
 
       try {
-        let importedMarkdown = '';
+        const lowerName = file.name.toLowerCase();
+        const editor = editorInstanceRef.current;
 
-        if (file.name.toLowerCase().endsWith('.zip')) {
+        if (lowerName.endsWith('.html') || lowerName.endsWith('.htm')) {
+          const rawHtml = await file.text();
+          const parsed = parseImportedHtmlDocument(rawHtml);
+          const pathMap = new Map<string, string>();
+
+          for (const asset of parsed.assets) {
+            const finalPath = registerImportedAsset(asset.path, asset.dataUrl);
+            if (finalPath !== asset.path) {
+              pathMap.set(asset.path, finalPath);
+            }
+          }
+
+          let importedDoc: JSONContent;
+          if (parsed.source === 'folio-json' && parsed.docJson) {
+            importedDoc = remapAssetPathsInDocJson(parsed.docJson, pathMap);
+          } else {
+            let safeHtml = parsed.sanitizedHtml ?? '<p></p>';
+            for (const [oldPath, newPath] of pathMap.entries()) {
+              safeHtml = safeHtml.split(oldPath).join(newPath);
+            }
+            importedDoc = editor
+              ? parseHtmlWithEditorSchema(editor, safeHtml)
+              : EMPTY_PROSEMIRROR_DOC;
+          }
+
+          flushActiveNoteCheckpoint();
+          const newNote = createNoteRecordFromJson(
+            importedDoc,
+            undefined,
+            parsed.title
+          );
+          await saveNote(newNote);
+          setNotes((prev) => [newNote, ...prev]);
+          setActiveNoteId(newNote.id);
+          showFeedback(
+            parsed.checksumMismatch
+              ? t('notes.feedbackImportedEditedHtml', { title: newNote.title })
+              : t('notes.feedbackImported', { title: newNote.title })
+          );
+          return;
+        }
+
+        let importedMarkdown = '';
+        if (lowerName.endsWith('.zip')) {
           const buffer = await file.arrayBuffer();
           const result = parseImportedZipBundle(new Uint8Array(buffer));
           importedMarkdown = result.markdown;
@@ -560,7 +780,16 @@ export default function App() {
         }
 
         flushActiveNoteCheckpoint();
-        const newNote = createNoteRecord(importedMarkdown);
+        const importedDoc = editor
+          ? parseHtmlWithEditorSchema(editor, markdownToHtml(importedMarkdown))
+          : undefined;
+        const newNote = importedDoc
+          ? createNoteRecordFromJson(
+              importedDoc,
+              importedMarkdown,
+              deriveNoteTitle(importedMarkdown)
+            )
+          : createNoteRecord(importedMarkdown);
         await saveNote(newNote);
         setNotes((prev) => [newNote, ...prev]);
         setActiveNoteId(newNote.id);
@@ -648,6 +877,13 @@ export default function App() {
   }, [persistToolbarPrefs, showFeedback]);
 
   const metrics = useMemo(() => {
+    if (activeNote.docJson) {
+      const readable = docJsonToReadableText(activeNote.docJson);
+      const words = countMultilingualWords(readable);
+      const readMinutes = Math.max(1, Math.ceil(words / 220));
+      const imageCount = countImagesInDocJson(activeNote.docJson);
+      return { words, readMinutes, imageCount };
+    }
     const md = activeNote.markdown;
     const plain = md
       .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
@@ -658,15 +894,20 @@ export default function App() {
     const readMinutes = Math.max(1, Math.ceil(words / 220));
     const imageCount = (md.match(/!\[[^\]]*\]\([^)]+\)/g) ?? []).length;
     return { words, readMinutes, imageCount };
-  }, [activeNote.markdown]);
+  }, [activeNote.docJson, activeNote.markdown]);
+
+  const currentSerialized = useMemo(
+    () => getSerializedNotePayload(activeNote),
+    [activeNote]
+  );
 
   return (
     <div className="folio-canvas flex min-h-screen flex-col transition-colors duration-150">
-      {/* Hidden file picker for Open (.md / .zip) */}
+      {/* Hidden file picker for Open (.html / .md / .zip) */}
       <input
         ref={importInputRef}
         type="file"
-        accept=".md,.markdown,.txt,.zip,text/markdown,application/zip"
+        accept=".html,.htm,.md,.markdown,.txt,.zip,text/html,text/markdown,application/zip"
         onChange={handleImportFileChange}
         className="hidden"
       />
@@ -745,22 +986,82 @@ export default function App() {
             <PWAInstallButton
               onInstalled={() => showFeedback(t('pwa.installedFeedback'))}
             />
-            <button
-              type="button"
-              onClick={handleExportActiveNote}
-              className="shrink-0 rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-medium whitespace-nowrap text-white transition-colors hover:bg-[#1D4ED8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB]"
-            >
-              {t('notes.exportAction')}
-            </button>
+            <div ref={exportMenuRef} className="relative flex items-center">
+              <button
+                type="button"
+                onClick={handleExportHtmlNote}
+                className="shrink-0 rounded-s-lg bg-[#2563EB] ps-3.5 pe-2.5 py-2 text-xs font-medium whitespace-nowrap text-white transition-colors hover:bg-[#1D4ED8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB]"
+              >
+                {t('notes.exportAction')}
+              </button>
+              <button
+                type="button"
+                aria-label="More export formats"
+                aria-haspopup="menu"
+                aria-expanded={exportMenuOpen}
+                onClick={() => setExportMenuOpen((o) => !o)}
+                className="flex h-[32px] w-7 shrink-0 items-center justify-center rounded-e-lg border-s border-white/20 bg-[#2563EB] text-white transition-colors hover:bg-[#1D4ED8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] dark:bg-[#3B82F6] dark:hover:bg-[#2563EB]"
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+
+              {exportMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Export options"
+                  className="absolute top-10 end-0 z-50 w-64 rounded-xl border border-[#E2E6EE] bg-[#FFFFFF] p-1.5 shadow-[0_14px_32px_-6px_rgba(15,23,42,0.18)] dark:border-[#2A303D] dark:bg-[#191D25] dark:shadow-[0_14px_36px_-6px_rgba(0,0,0,0.65)]"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleExportHtmlNote}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-start transition-colors hover:bg-[#F3F5F8] dark:hover:bg-[#232834]"
+                  >
+                    <FileCode2
+                      className="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB] dark:text-[#60A5FA]"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-xs font-medium text-[#111318] dark:text-[#F4F6FA]">
+                        {t('notes.exportHtmlLabel')}
+                      </span>
+                      <span className="block text-[11px] text-[#6B7280] dark:text-[#8E98AB]">
+                        {t('notes.exportHtmlHint')}
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleExportMarkdownNote}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-start transition-colors hover:bg-[#F3F5F8] dark:hover:bg-[#232834]"
+                  >
+                    <FileText
+                      className="mt-0.5 h-4 w-4 shrink-0 text-[#6B7280] dark:text-[#9CA5B8]"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-xs font-medium text-[#111318] dark:text-[#F4F6FA]">
+                        {t('notes.exportMarkdownLabel')}
+                      </span>
+                      <span className="block text-[11px] text-[#6B7280] dark:text-[#8E98AB]">
+                        {t('notes.exportMarkdownHint')}
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
 
-      {/* Reusable Embeddable Writing Studio */}
+      {/* Reusable Embeddable Writing Studio (ProseMirror JSON as Source of Truth) */}
       <FolioEditor
         documentKey={activeNote.id}
-        value={activeNote.markdown}
-        onChange={handleNoteContentChange}
+        jsonValue={activeNote.docJson ?? EMPTY_PROSEMIRROR_DOC}
+        onJsonChange={handleNoteJsonChange}
+        onEditorReady={handleEditorReady}
         toolbarPrefs={toolbarPrefs}
         onOpenCustomizeToolbar={() => setCustomizeToolbarOpen(true)}
         onFeedback={showFeedback}
@@ -856,10 +1157,12 @@ export default function App() {
       <VersionHistoryDrawer
         open={historyOpen}
         noteTitle={activeNote.title}
-        currentMarkdown={activeNote.markdown}
+        currentPayload={currentSerialized.payload}
+        currentFormat={currentSerialized.format}
         revisions={revisions}
         hasUncheckpointedChanges={
-          revisions.length > 0 && revisions[0].snapshot !== activeNote.markdown
+          revisions.length > 0 &&
+          revisions[0].snapshot !== currentSerialized.payload
         }
         onSaveSnapshot={handleSaveSnapshot}
         onRestoreRevision={handleRestoreRevision}

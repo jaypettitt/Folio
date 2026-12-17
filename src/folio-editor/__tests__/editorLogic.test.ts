@@ -3,6 +3,11 @@ import { EditorState } from '@tiptap/pm/state';
 import { marked } from 'marked';
 import { describe, expect, it } from 'vitest';
 import {
+  buildOrderedListHtmlAttributes,
+  normalizeOrderedListStyle,
+  parseOrderedListStyleFromElement,
+} from '../fancyOrderedList';
+import {
   type ImageStorageAdapter,
   createLocalImageStore,
 } from '../imageStore';
@@ -342,3 +347,63 @@ describe('surface click-anywhere-to-edit helpers', () => {
     expect(tr.selection.from).toBe(13);
   });
 });
+
+describe('FancyOrderedList style helpers', () => {
+  it('normalizes known styles, standard HTML <ol type> values, and CSS aliases safely', () => {
+    expect(normalizeOrderedListStyle('decimal')).toBe('decimal');
+    expect(normalizeOrderedListStyle('a')).toBe('lower-alpha');
+    expect(normalizeOrderedListStyle('A')).toBe('upper-alpha');
+    expect(normalizeOrderedListStyle('i')).toBe('lower-roman');
+    expect(normalizeOrderedListStyle('lower-latin')).toBe('lower-alpha');
+    expect(normalizeOrderedListStyle('upper-latin')).toBe('upper-alpha');
+    expect(normalizeOrderedListStyle('paren-lower-alpha')).toBe(
+      'paren-lower-alpha'
+    );
+    expect(normalizeOrderedListStyle('legal')).toBe('legal');
+    expect(normalizeOrderedListStyle('unknown-style')).toBe('decimal');
+    expect(normalizeOrderedListStyle(null)).toBe('decimal');
+  });
+
+  it('emits no extra attributes for default decimal lists and semantic HTML + CSS vars for fancy styles', () => {
+    expect(buildOrderedListHtmlAttributes('decimal', 1)).toEqual({});
+    expect(buildOrderedListHtmlAttributes('lower-alpha', 1)).toEqual({
+      'data-list-style': 'lower-alpha',
+      type: 'a',
+    });
+    expect(buildOrderedListHtmlAttributes('lower-roman', 1)).toEqual({
+      'data-list-style': 'lower-roman',
+      type: 'i',
+    });
+    expect(buildOrderedListHtmlAttributes('paren-lower-alpha', 3)).toEqual({
+      'data-list-style': 'paren-lower-alpha',
+      style: '--folio-list-start-offset: 2',
+    });
+    expect(buildOrderedListHtmlAttributes('legal', 4)).toEqual({
+      'data-list-style': 'legal',
+      style: '--folio-list-start-offset: 3',
+    });
+  });
+
+  it('parses ordered list styles from data-list-style, HTML type, and inline style attributes', () => {
+    const fakeEl = (attrs: Record<string, string>, listStyleType = '') =>
+      ({
+        getAttribute: (k: string) => attrs[k] ?? null,
+        style: { listStyleType },
+      }) as unknown as HTMLElement;
+
+    expect(
+      parseOrderedListStyleFromElement(fakeEl({ 'data-list-style': 'legal' }))
+    ).toBe('legal');
+    expect(parseOrderedListStyleFromElement(fakeEl({ type: 'a' }))).toBe(
+      'lower-alpha'
+    );
+    expect(parseOrderedListStyleFromElement(fakeEl({ type: 'i' }))).toBe(
+      'lower-roman'
+    );
+    expect(
+      parseOrderedListStyleFromElement(fakeEl({}, 'upper-alpha'))
+    ).toBe('upper-alpha');
+    expect(parseOrderedListStyleFromElement(fakeEl({}))).toBe('decimal');
+  });
+});
+

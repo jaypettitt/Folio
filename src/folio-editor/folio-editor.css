@@ -159,6 +159,86 @@
   margin-bottom: 0.65em;
 }
 
+.folio-editor ol[data-list-style="lower-alpha"] {
+  list-style-type: lower-alpha;
+}
+
+.folio-editor ol[data-list-style="upper-alpha"] {
+  list-style-type: upper-alpha;
+}
+
+.folio-editor ol[data-list-style="lower-roman"] {
+  list-style-type: lower-roman;
+  padding-inline-start: 1.85rem;
+}
+
+/* Parenthesized letters: (a), (b), (c) */
+.folio-editor ol[data-list-style="paren-lower-alpha"] {
+  list-style: none;
+  counter-reset: folio-paren-alpha var(--folio-list-start-offset, 0);
+  padding-inline-start: 2rem;
+}
+
+.folio-editor ol[data-list-style="paren-lower-alpha"] > li {
+  position: relative;
+  counter-increment: folio-paren-alpha;
+  padding-inline-start: 0.25rem;
+}
+
+.folio-editor ol[data-list-style="paren-lower-alpha"] > li::before {
+  content: "(" counter(folio-paren-alpha, lower-alpha) ")";
+  position: absolute;
+  inset-inline-start: -2rem;
+  width: 1.75rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+}
+
+/* Hierarchical legal outline: 1., 1.1, 1.1.1 (nested default <ol> inherits automatically) */
+.folio-editor ol[data-list-style="legal"],
+.folio-editor ol[data-list-style="legal"] ol:not([data-list-style]) {
+  list-style: none;
+  counter-reset: folio-legal var(--folio-list-start-offset, 0);
+  padding-inline-start: 2.35rem;
+}
+
+.folio-editor ol[data-list-style="legal"] ol:not([data-list-style]) {
+  padding-inline-start: 2.75rem;
+}
+
+.folio-editor ol[data-list-style="legal"] ol:not([data-list-style]) ol:not([data-list-style]) {
+  padding-inline-start: 3.35rem;
+}
+
+.folio-editor ol[data-list-style="legal"] > li,
+.folio-editor ol[data-list-style="legal"] ol:not([data-list-style]) > li {
+  position: relative;
+  counter-increment: folio-legal;
+  padding-inline-start: 0.35rem;
+}
+
+.folio-editor ol[data-list-style="legal"] > li::before {
+  content: counter(folio-legal) ".";
+  position: absolute;
+  inset-inline-start: -2.35rem;
+  width: 2.1rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+}
+
+.folio-editor ol[data-list-style="legal"] ol:not([data-list-style]) > li::before {
+  content: counters(folio-legal, ".");
+  inset-inline-start: -2.75rem;
+  width: 2.5rem;
+}
+
+.folio-editor ol[data-list-style="legal"] ol:not([data-list-style]) ol:not([data-list-style]) > li::before {
+  inset-inline-start: -3.35rem;
+  width: 3.1rem;
+}
+
 .folio-editor li {
   margin-top: 0.32em;
   margin-bottom: 0.32em;

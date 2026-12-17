@@ -1,4 +1,10 @@
-import type { Mark, Node as PMNode } from '@tiptap/pm/model';
+import type { JSONContent } from '@tiptap/core';
+import {
+  DOMParser as ProseMirrorDOMParser,
+  type Mark,
+  type Node as PMNode,
+} from '@tiptap/pm/model';
+import type { Editor } from '@tiptap/react';
 import { marked } from 'marked';
 import type { GalleryImage } from './imageGallery';
 import {
@@ -544,3 +550,20 @@ export function looksLikeMarkdown(text: string): boolean {
   ];
   return patterns.some((re) => re.test(trimmed));
 }
+
+/**
+ * Parses a sanitized HTML string into canonical ProseMirror JSON using a live
+ * Tiptap editor's schema without mutating the active document or selection.
+ */
+export function parseHtmlWithEditorSchema(
+  editor: Editor,
+  html: string
+): JSONContent {
+  const parser = new window.DOMParser();
+  const parsed = parser.parseFromString(html || '<p></p>', 'text/html');
+  const pmDoc = ProseMirrorDOMParser.fromSchema(editor.schema).parse(
+    parsed.body
+  );
+  return pmDoc.toJSON() as JSONContent;
+}
+

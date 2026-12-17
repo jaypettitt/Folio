@@ -26,6 +26,8 @@ export const EDITOR_EN_MESSAGES = {
   'toolbar.removeLink': 'Remove link',
   'toolbar.bulletList': 'Bullet list',
   'toolbar.orderedList': 'Numbered list',
+  'toolbar.orderedListStyle': 'Numbered list style',
+  'toolbar.orderedListStartAt': 'Start at',
   'toolbar.taskList': 'Task checklist',
   'toolbar.blockquote': 'Blockquote',
   'toolbar.codeBlock': 'Code block',

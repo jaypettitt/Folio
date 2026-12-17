@@ -100,4 +100,73 @@ describe('reverse-delta version history engine', () => {
       { type: 'unchanged', text: 'Footer' },
     ]);
   });
+
+  it('stores lossless ProseMirror JSON revisions while counting human words instead of JSON tokens', () => {
+    const v1Json = JSON.stringify({
+      type: 'doc',
+      content: [
+        {
+          type: 'orderedList',
+          attrs: { start: 1, listStyle: 'decimal' },
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'First clause' }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const v2Json = JSON.stringify({
+      type: 'doc',
+      content: [
+        {
+          type: 'orderedList',
+          attrs: { start: 1, listStyle: 'paren-lower-alpha' },
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'First clause revised' }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const first = appendRevision([], 'note-json', v1Json, {
+      kind: 'auto',
+      format: 'json',
+      now: 1000,
+    });
+    const second = appendRevision(first.revisions, 'note-json', v2Json, {
+      kind: 'manual',
+      format: 'json',
+      label: 'Switched to (a)',
+      now: 2000,
+    });
+
+    // Word count reflects actual readable text ("1. First clause" / "(a) First clause revised"), not JSON keys
+    expect(first.created.wordCount).toBeLessThanOrEqual(4);
+    expect(second.created.wordCount).toBeLessThanOrEqual(5);
+    expect(second.created.format).toBe('json');
+
+    // Reconstructing v1 returns the exact lossless JSON string
+    expect(reconstructRevisionText(second.revisions, first.created.id)).toBe(
+      v1Json
+    );
+    expect(reconstructRevisionText(second.revisions, second.created.id)).toBe(
+      v2Json
+    );
+  });
 });
+

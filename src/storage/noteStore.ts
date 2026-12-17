@@ -1,8 +1,17 @@
+import type { JSONContent } from '@tiptap/core';
+import {
+  EMPTY_PROSEMIRROR_DOC,
+  deriveTitleFromDocJson,
+  docJsonToReadableText,
+} from './htmlDocument';
 import type { NoteRevision } from './versionHistory';
 
 export interface NoteRecord {
   id: string;
   title: string;
+  /** Authoritative ProseMirror JSON document (present on all new/migrated notes) */
+  docJson?: JSONContent;
+  /** Derived Markdown/text mirror used for Markdown export, search, and legacy compatibility */
   markdown: string;
   createdAt: number;
   updatedAt: number;
@@ -16,14 +25,210 @@ export interface StoredAssetRecord {
 
 export const WELCOME_NOTE_MARKDOWN = `# Welcome to Folio
 
-A calm space for writing notes, organizing ideas, and dropping in visual references—without print-page clutter.
+A calm space for writing notes, drafting structured outlines, and dropping in visual references—without print-page clutter.
 
 - Drag the handle beside any paragraph or bullet to reorder it, or drop a bullet onto another to nest it
 - Paste screenshots directly from your clipboard or drop image files anywhere to build an automatic grid
-- Customize your toolbar or appearance anytime from the controls above
+- Export portable .html files that open anywhere and round-trip losslessly back into Folio
 
-- [ ] Try pasting an image or dragging a bullet point
-- [ ] Create your first blank note from the Notes drawer`;
+1. Try switching numbered list styles from the toolbar dropdown (1., a., (a), i., A., or 1.1 legal outlines)
+   1. Press Tab inside a legal outline to nest sub-clauses automatically
+   2. Or type (a), a., i., or 1.1 at the start of any new line
+
+- [ ] Try changing the list numbering style above
+- [ ] Export this note as a portable .html file`;
+
+export const WELCOME_NOTE_JSON: JSONContent = {
+  type: 'doc',
+  content: [
+    {
+      type: 'heading',
+      attrs: { level: 1 },
+      content: [{ type: 'text', text: 'Welcome to Folio' }],
+    },
+    {
+      type: 'paragraph',
+      content: [
+        {
+          type: 'text',
+          text: 'A calm space for writing notes, drafting structured outlines, and dropping in visual references—without print-page clutter.',
+        },
+      ],
+    },
+    {
+      type: 'bulletList',
+      content: [
+        {
+          type: 'listItem',
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                {
+                  type: 'text',
+                  text: 'Drag the handle beside any paragraph or bullet to reorder it, or drop a bullet onto another to nest it',
+                },
+              ],
+            },
+          ],
+        },
+        {
+          type: 'listItem',
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                {
+                  type: 'text',
+                  text: 'Paste screenshots directly from your clipboard or drop image files anywhere to build an automatic grid',
+                },
+              ],
+            },
+          ],
+        },
+        {
+          type: 'listItem',
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                {
+                  type: 'text',
+                  text: 'Export portable ',
+                },
+                {
+                  type: 'text',
+                  marks: [{ type: 'code' }],
+                  text: '.html',
+                },
+                {
+                  type: 'text',
+                  text: ' files that open in any browser and round-trip losslessly back into Folio',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      type: 'orderedList',
+      attrs: { start: 1, listStyle: 'legal' },
+      content: [
+        {
+          type: 'listItem',
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                {
+                  type: 'text',
+                  text: 'Draft structured clauses with numbered list styles from the toolbar dropdown (1., a., (a), i., A., or 1.1 legal outlines)',
+                },
+              ],
+            },
+            {
+              type: 'orderedList',
+              attrs: { start: 1, listStyle: 'decimal' },
+              content: [
+                {
+                  type: 'listItem',
+                  content: [
+                    {
+                      type: 'paragraph',
+                      content: [
+                        {
+                          type: 'text',
+                          text: 'Press Tab inside a legal outline to nest sub-clauses (1.1, 1.2) automatically',
+                        },
+                      ],
+                    },
+                  ],
+                },
+                {
+                  type: 'listItem',
+                  content: [
+                    {
+                      type: 'paragraph',
+                      content: [
+                        {
+                          type: 'text',
+                          text: 'Or type ',
+                        },
+                        {
+                          type: 'text',
+                          marks: [{ type: 'code' }],
+                          text: '(a) ',
+                        },
+                        {
+                          type: 'text',
+                          text: ', ',
+                        },
+                        {
+                          type: 'text',
+                          marks: [{ type: 'code' }],
+                          text: 'i. ',
+                        },
+                        {
+                          type: 'text',
+                          text: ', or ',
+                        },
+                        {
+                          type: 'text',
+                          marks: [{ type: 'code' }],
+                          text: '1.1 ',
+                        },
+                        {
+                          type: 'text',
+                          text: 'at the start of any new line',
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      type: 'taskList',
+      content: [
+        {
+          type: 'taskItem',
+          attrs: { checked: false },
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                {
+                  type: 'text',
+                  text: 'Try changing the list numbering style or start number from the toolbar',
+                },
+              ],
+            },
+          ],
+        },
+        {
+          type: 'taskItem',
+          attrs: { checked: false },
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                {
+                  type: 'text',
+                  text: 'Export this note as a portable HTML document and re-open it anytime',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
 
 const DB_NAME = 'folio_notes_db';
 const DB_VERSION = 2;
@@ -84,6 +289,31 @@ export function createNoteRecord(markdown = ''): NoteRecord {
     id,
     title: deriveNoteTitle(markdown),
     markdown,
+    ...(markdown.trim() === '' ? { docJson: EMPTY_PROSEMIRROR_DOC } : {}),
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export function createNoteRecordFromJson(
+  docJson: JSONContent,
+  markdown?: string,
+  titleOverride?: string
+): NoteRecord {
+  const now = Date.now();
+  const id =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `note_${now}_${Math.random().toString(36).slice(2, 8)}`;
+
+  const derivedTitle = titleOverride?.trim() || deriveTitleFromDocJson(docJson);
+  const derivedMarkdown = markdown ?? docJsonToReadableText(docJson);
+
+  return {
+    id,
+    title: derivedTitle,
+    docJson,
+    markdown: derivedMarkdown,
     createdAt: now,
     updatedAt: now,
   };

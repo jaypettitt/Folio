@@ -57,6 +57,17 @@ export {
   type MovableBlockRef,
 } from './blockDrag';
 export {
+  FancyOrderedList,
+  ORDERED_LIST_STYLE_OPTIONS,
+  buildOrderedListHtmlAttributes,
+  getActiveOrderedListAttrs,
+  normalizeOrderedListStyle,
+  parseOrderedListStyleFromElement,
+  type ActiveOrderedListInfo,
+  type OrderedListStyle,
+  type OrderedListStyleOption,
+} from './fancyOrderedList';
+export {
   ImageGallery,
   makeImageId,
   type GalleryImage,
@@ -89,6 +100,7 @@ export {
 export {
   looksLikeMarkdown,
   markdownToHtml,
+  parseHtmlWithEditorSchema,
   preprocessEmptyTaskItems,
   prosemirrorToMarkdown,
 } from './markdown';

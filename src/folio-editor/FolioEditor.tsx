@@ -22,6 +22,7 @@ import {
   type EditorOverlayContext,
   WysiwygSurface,
 } from './components/WysiwygSurface';
+import { FancyOrderedList } from './fancyOrderedList';
 import { tEditor } from './i18n';
 import { type GalleryImage, ImageGallery } from './imageGallery';
 import { type ImageStorageAdapter, defaultImageAdapter } from './imageStore';
@@ -182,6 +183,7 @@ export const FolioEditor: React.FC<FolioEditorProps> = ({
           color: '#2563EB',
         },
       }),
+      FancyOrderedList,
       Underline,
       Link.configure({
         openOnClick: false,

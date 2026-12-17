@@ -10,18 +10,24 @@ import { useDialogFocus } from '../folio-editor';
 import { t } from '../i18n/messages';
 import {
   type NoteRevision,
+  type RevisionFormat,
   computeLineDiff,
+  extractReadableTextFromPayload,
   reconstructRevisionText,
 } from '../storage/versionHistory';
 
 interface VersionHistoryDrawerProps {
   open: boolean;
   noteTitle: string;
-  currentMarkdown: string;
+  currentPayload: string;
+  currentFormat?: RevisionFormat;
   revisions: NoteRevision[];
   hasUncheckpointedChanges: boolean;
   onSaveSnapshot: (label?: string) => void;
-  onRestoreRevision: (revision: NoteRevision, reconstructedText: string) => void;
+  onRestoreRevision: (
+    revision: NoteRevision,
+    reconstructedPayload: string
+  ) => void;
   onCopyText: (text: string) => void;
   onClose: () => void;
 }
@@ -42,7 +48,8 @@ function formatRevisionTime(timestamp: number): string {
 export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
   open,
   noteTitle,
-  currentMarkdown,
+  currentPayload,
+  currentFormat = 'json',
   revisions,
   hasUncheckpointedChanges,
   onSaveSnapshot,
@@ -67,41 +74,54 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
       return;
     }
     if (!selectedId || !revisions.some((r) => r.id === selectedId)) {
-      // If there are >= 2 revisions and the latest matches currentMarkdown, select the previous one
+      // If there are >= 2 revisions and the latest matches currentPayload, select the previous one
       // so the diff pane immediately shows meaningful changes on open.
       const first = revisions[0];
       const second = revisions[1];
       if (
         !hasUncheckpointedChanges &&
         second &&
-        first.snapshot === currentMarkdown
+        first.snapshot === currentPayload
       ) {
         setSelectedId(second.id);
       } else {
         setSelectedId(first.id);
       }
     }
-  }, [currentMarkdown, hasUncheckpointedChanges, open, revisions, selectedId]);
+  }, [currentPayload, hasUncheckpointedChanges, open, revisions, selectedId]);
 
   const selectedRevision = useMemo(
     () => revisions.find((r) => r.id === selectedId) ?? revisions[0] ?? null,
     [revisions, selectedId]
   );
 
-  const reconstructedText = useMemo(() => {
+  const reconstructedPayload = useMemo(() => {
     if (!selectedRevision) return null;
     return reconstructRevisionText(revisions, selectedRevision.id);
   }, [revisions, selectedRevision]);
 
-  const matchesCurrent =
-    reconstructedText !== null && reconstructedText === currentMarkdown;
+  const readableCurrent = useMemo(
+    () => extractReadableTextFromPayload(currentPayload, currentFormat),
+    [currentFormat, currentPayload]
+  );
 
-  // Diff direction: currentMarkdown -> reconstructedText so green (+) shows what
+  const readableSelected = useMemo(() => {
+    if (reconstructedPayload === null) return null;
+    return extractReadableTextFromPayload(
+      reconstructedPayload,
+      selectedRevision?.format
+    );
+  }, [reconstructedPayload, selectedRevision?.format]);
+
+  const matchesCurrent =
+    reconstructedPayload !== null && reconstructedPayload === currentPayload;
+
+  // Diff direction: readableCurrent -> readableSelected so green (+) shows what
   // restoring brings back and rose (-) shows what restoring removes.
   const diffLines = useMemo(() => {
-    if (reconstructedText === null) return [];
-    return computeLineDiff(currentMarkdown, reconstructedText);
-  }, [currentMarkdown, reconstructedText]);
+    if (readableSelected === null) return [];
+    return computeLineDiff(readableCurrent, readableSelected);
+  }, [readableCurrent, readableSelected]);
 
   if (!open) return null;
 
@@ -316,34 +336,39 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                   </button>
                 </div>
 
-                {selectedRevision && reconstructedText !== null && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onCopyText(reconstructedText)}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#DCE1EA] px-2.5 text-xs font-medium text-[#374151] transition-colors hover:bg-[#F3F5F8] focus-visible:outline-2 focus-visible:outline-[#2563EB] dark:border-[#2B3240] dark:text-[#D5DBE6] dark:hover:bg-[#1F2430]"
-                    >
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{t('history.copyAction')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={matchesCurrent}
-                      onClick={() =>
-                        onRestoreRevision(selectedRevision, reconstructedText)
-                      }
-                      className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#2563EB] px-3 text-xs font-medium text-white transition-colors hover:bg-[#1D4ED8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] disabled:cursor-not-allowed disabled:opacity-40 dark:bg-[#3B82F6] dark:hover:bg-[#2563EB]"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{t('history.restoreAction')}</span>
-                    </button>
-                  </div>
-                )}
+                {selectedRevision &&
+                  reconstructedPayload !== null &&
+                  readableSelected !== null && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onCopyText(readableSelected)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#DCE1EA] px-2.5 text-xs font-medium text-[#374151] transition-colors hover:bg-[#F3F5F8] focus-visible:outline-2 focus-visible:outline-[#2563EB] dark:border-[#2B3240] dark:text-[#D5DBE6] dark:hover:bg-[#1F2430]"
+                      >
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{t('history.copyAction')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={matchesCurrent}
+                        onClick={() =>
+                          onRestoreRevision(
+                            selectedRevision,
+                            reconstructedPayload
+                          )
+                        }
+                        className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#2563EB] px-3 text-xs font-medium text-white transition-colors hover:bg-[#1D4ED8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] disabled:cursor-not-allowed disabled:opacity-40 dark:bg-[#3B82F6] dark:hover:bg-[#2563EB]"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{t('history.restoreAction')}</span>
+                      </button>
+                    </div>
+                  )}
               </div>
 
               {/* Diff or Full-Text Reconstructed Content */}
               <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-                {reconstructedText === null ? null : viewTab === 'diff' ? (
+                {readableSelected === null ? null : viewTab === 'diff' ? (
                   matchesCurrent ? (
                     <div className="rounded-lg border border-[#E5E8EF] bg-[#F8FAFC] px-4 py-3 text-xs text-[#525866] dark:border-[#242A37] dark:bg-[#171B24] dark:text-[#9CA5B8]">
                       {t('history.noDifferences')}
@@ -380,7 +405,7 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
                   )
                 ) : (
                   <pre className="folio-bidi-plaintext whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-[#1F2430] dark:text-[#D9E0EC]">
-                    {reconstructedText}
+                    {readableSelected}
                   </pre>
                 )}
               </div>

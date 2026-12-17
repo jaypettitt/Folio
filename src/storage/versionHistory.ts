@@ -1,6 +1,8 @@
 import { countMultilingualWords } from '../folio-editor';
+import { docJsonToReadableText, isValidProseMirrorDoc } from './htmlDocument';
 
 export type RevisionKind = 'auto' | 'manual' | 'restore';
+export type RevisionFormat = 'markdown' | 'json';
 
 /**
  * Compact reverse edit patch that transforms a newer document `newer` backwards
@@ -20,6 +22,8 @@ export interface NoteRevision {
   seq: number;
   createdAt: number;
   kind: RevisionKind;
+  /** Payload serialization format; defaults to 'markdown' for legacy revisions */
+  format?: RevisionFormat;
   label?: string;
   wordCount: number;
   addedWords: number;
@@ -28,6 +32,30 @@ export interface NoteRevision {
   reverseDelta?: ReverseDelta;
   /** Full text stored on the newest revision and every KEYFRAME_INTERVAL revisions */
   snapshot?: string;
+}
+
+/**
+ * Converts a stored revision payload (either ProseMirror JSON string or legacy
+ * Markdown) into human-readable lines for word counting, previews, and diffs.
+ */
+export function extractReadableTextFromPayload(
+  payload: string,
+  format?: RevisionFormat
+): string {
+  const looksJson =
+    format === 'json' || payload.trimStart().startsWith('{"type":"doc"');
+  if (!looksJson) {
+    return payload;
+  }
+  try {
+    const parsed: unknown = JSON.parse(payload);
+    if (isValidProseMirrorDoc(parsed)) {
+      return docJsonToReadableText(parsed);
+    }
+  } catch {
+    // Fall back to raw payload if not valid JSON
+  }
+  return payload;
 }
 
 export interface DiffLine {
@@ -170,14 +198,16 @@ export interface AppendRevisionResult {
 export function appendRevision(
   existing: readonly NoteRevision[],
   noteId: string,
-  nextMarkdown: string,
+  nextContent: string,
   options: {
     kind: RevisionKind;
+    format?: RevisionFormat;
     label?: string;
     now?: number;
   }
 ): AppendRevisionResult {
   const now = options.now ?? Date.now();
+  const format: RevisionFormat = options.format ?? 'markdown';
   const sortedAsc = [...existing].sort((a, b) => a.seq - b.seq);
   const prevHead = sortedAsc[sortedAsc.length - 1];
   const nextSeq = prevHead ? prevHead.seq + 1 : 1;
@@ -185,24 +215,29 @@ export function appendRevision(
   const toSave: NoteRevision[] = [];
   let addedWords = 0;
   let removedWords = 0;
+  const nextReadable = extractReadableTextFromPayload(nextContent, format);
 
   if (prevHead) {
-    const prevText =
+    const prevRaw =
       prevHead.snapshot ?? reconstructRevisionText(sortedAsc, prevHead.id) ?? '';
-    const stats = summarizeWordChanges(prevText, nextMarkdown);
+    const prevReadable = extractReadableTextFromPayload(
+      prevRaw,
+      prevHead.format
+    );
+    const stats = summarizeWordChanges(prevReadable, nextReadable);
     addedWords = stats.addedWords;
     removedWords = stats.removedWords;
 
     const keepKeyframe = prevHead.seq % KEYFRAME_INTERVAL === 0;
     const compactedPrev: NoteRevision = {
       ...prevHead,
-      reverseDelta: computeReverseDelta(nextMarkdown, prevText),
-      snapshot: keepKeyframe ? prevText : undefined,
+      reverseDelta: computeReverseDelta(nextContent, prevRaw),
+      snapshot: keepKeyframe ? prevRaw : undefined,
     };
     sortedAsc[sortedAsc.length - 1] = compactedPrev;
     toSave.push(compactedPrev);
   } else {
-    addedWords = countMultilingualWords(nextMarkdown);
+    addedWords = countMultilingualWords(nextReadable);
   }
 
   const created: NoteRevision = {
@@ -211,11 +246,12 @@ export function appendRevision(
     seq: nextSeq,
     createdAt: now,
     kind: options.kind,
+    ...(format === 'json' ? { format } : {}),
     label: options.label?.trim() ? options.label.trim() : undefined,
-    wordCount: countMultilingualWords(nextMarkdown),
+    wordCount: countMultilingualWords(nextReadable),
     addedWords,
     removedWords,
-    snapshot: nextMarkdown,
+    snapshot: nextContent,
   };
 
   sortedAsc.push(created);
