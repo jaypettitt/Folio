@@ -14,7 +14,7 @@ describe('toolbarConfig', () => {
   it('returns calm defaults with smartSpacing tucked away and all preset enabling every item', () => {
     const defaults = getDefaultToolbarPreferences();
     expect(defaults.smartSpacing).toBe(false);
-    expect(defaults.markdownToggle).toBe(true);
+    expect(defaults.textDirection).toBe(true);
     expect(countVisibleToolbarItems(defaults)).toBe(TOOLBAR_ITEMS.length - 1);
 
     const all = applyToolbarPreset('all');
@@ -30,11 +30,6 @@ describe('toolbarConfig', () => {
     expect(minimal.underline).toBe(false);
     expect(minimal.strike).toBe(false);
 
-    const markdown = applyToolbarPreset('markdown');
-    expect(getActiveToolbarPreset(markdown)).toBe('markdown');
-    expect(markdown.codeBlock).toBe(true);
-    expect(markdown.underline).toBe(false);
-
     const custom = {
       ...getDefaultToolbarPreferences(),
       underline: false,
@@ -43,7 +38,7 @@ describe('toolbarConfig', () => {
     expect(getActiveToolbarPreset(custom)).toBe('custom');
   });
 
-  it('validates persisted JSON against known boolean keys and ignores junk data', () => {
+  it('validates persisted JSON against known boolean keys and ignores legacy/junk data', () => {
     expect(parseToolbarPreferences(null)).toEqual(
       getDefaultToolbarPreferences()
     );
@@ -59,6 +54,7 @@ describe('toolbarConfig', () => {
         underline: false,
         strike: false,
         bold: 'yes',
+        markdownToggle: true,
         unknownTool: false,
       })
     );
@@ -66,6 +62,7 @@ describe('toolbarConfig', () => {
     expect(parsed.underline).toBe(false);
     expect(parsed.strike).toBe(false);
     expect(parsed.bold).toBe(true);
+    expect('markdownToggle' in parsed).toBe(false);
     expect('unknownTool' in parsed).toBe(false);
   });
 

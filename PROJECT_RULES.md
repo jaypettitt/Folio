@@ -15,15 +15,15 @@ These rules establish the non-negotiable engineering standards for Folio going f
 
 ## 2. Multilingual & Right-to-Left (BiDi) Support
 
-* **Per-Block Directionality:** Writing surfaces must support mixed-language notes via `dir="auto"` by default on blocks and plaintext BiDi (`unicode-bidi: plaintext`) on raw Markdown views, plus an explicit `Auto / LTR / RTL` override.
+* **Per-Block Directionality:** Writing surfaces must support mixed-language notes via `dir="auto"` by default on blocks and plaintext BiDi (`unicode-bidi: plaintext`) on diffs/code previews, plus an explicit `Auto / LTR / RTL` override.
 * **CSS Logical Properties Only:** Prefer logical CSS properties (`padding-inline-start`, `margin-inline-end`, `border-inline-start`, `float: inline-start`) over physical `left`/`right` rules anywhere text flows.
 * **Mirrored Spatial Affordances:** Hover handles, popovers, drop indicators, and indentation gestures must inspect computed block direction (`rtl` vs `ltr`) and mirror cleanly into the start gutter without clipping.
 * **Script & IME Safety:**
   * Never intercept or mutate text during active IME composition (`view.composing`).
   * Do not assume space-delimited words: respect CJK/Thai/Lao/Khmer scripts in smart-spacing logic and use `Intl.Segmenter` (with Unicode fallback) for word counting.
   * Recognize international punctuation (e.g., Arabic `، ؛ ؟` and CJK `。 、 ！ ？ 「 」`).
-  * Keep Markdown output clean UTF-8 without breaking non-Latin characters.
-* **UI Localization Readiness:** Keep interface copy plain, concise, and free of concatenated grammar assumptions. Route new UI labels through the typed message dictionary in `src/i18n/messages.ts` using named `{placeholder}` tokens so additional locales (LTR or RTL) can be added cleanly.
+  * Keep exported HTML and Markdown output clean UTF-8 without breaking non-Latin characters.
+* **UI Localization Readiness:** Keep interface copy plain, concise, and free of concatenated grammar assumptions. Route new UI labels through the typed message dictionary in `src/i18n/messages.ts` (and `src/folio-editor/i18n.ts` inside the editor package) using named `{placeholder}` tokens so additional locales (LTR or RTL) can be added cleanly.
 
 ---
 
@@ -31,7 +31,7 @@ These rules establish the non-negotiable engineering standards for Folio going f
 
 WCAG 2.2 Level AA is the mandatory baseline standard for all interactive features in Folio.
 
-* **Image Alt Text:** Every inserted, pasted, uploaded, or URL-linked image must support adding and editing descriptive `alt` text directly in WYSIWYG (on the gallery tile and in the lightbox), synchronized cleanly to Markdown `![alt](src)`.
+* **Image Alt Text & Captions:** Every inserted, pasted, uploaded, or URL-linked image must support adding and editing descriptive `alt` text and captions directly in WYSIWYG (on the gallery view and in the lightbox). Never duplicate a visible `<figcaption>` into empty `alt` text; fall back to hidden captions only when `alt` is blank and no visible caption is shown.
 * **Full Keyboard Parity:** Never lock functionality behind mouse hover or pointer dragging alone.
   * Block reordering must work via keyboard (`Alt + ArrowUp` / `Alt + ArrowDown`) as well as left/right drag handles.
   * Image gallery tiles must be keyboard-focusable buttons with keyboard controls to view full-size, edit alt text, reorder within the collage, and remove.
@@ -55,7 +55,7 @@ WCAG 2.2 Level AA is the mandatory baseline standard for all interactive feature
 * **Self-Documenting Code First:** Write code so *what* it does is immediately clear to a human reader with moderate coding knowledge—prefer plain, descriptive names, shallow control flow (early returns over deep nesting), and small single-purpose functions rather than clever shorthand.
 * **Comment the *Why*, Not the *What*:** Because the code itself should explain *what* is happening, reserve comments for non-obvious *why* decisions: browser quirks, RTL/BiDi geometry invariants, ProseMirror transaction ordering, or deliberate trade-offs.
 * **Strict Type Safety:** Keep `"strict": true` enabled in `tsconfig.json`. Avoid `any`; model component props, editor node attributes, and helper signatures with explicit TypeScript interfaces so types serve as living documentation.
-* **Separate Pure Logic from UI:** Keep domain logic (Markdown serialization/parsing, smart inline spacing, drag/drop geometry, image storage) in plain TypeScript modules under `src/editor/` and keep React components focused on rendering and user interaction.
+* **Separate Pure Logic from UI:** Keep domain logic (HTML/Markdown serialization & parsing, smart inline spacing, drag/drop geometry, image storage, version history) in plain TypeScript modules under `src/folio-editor/` and `src/storage/`, keep persistence in dedicated hooks/stores, and keep React components focused on rendering and user interaction.
 * **Automated Formatting & Linting Baseline:** Respect `.editorconfig` (UTF-8, LF line endings, 2-space indentation). When adding CI or standalone dev tooling, standardize on MIT-licensed **Prettier + ESLint** (`typescript-eslint`, `eslint-plugin-react-hooks`, `eslint-plugin-jsx-a11y`) or **Biome** so formatting, hook safety, and accessibility checks stay automated.
 
 ---
@@ -63,7 +63,7 @@ WCAG 2.2 Level AA is the mandatory baseline standard for all interactive feature
 ## 5. Security & Safe Content Handling
 
 * **Strict URL & Media Allowlisting:** Validate all link URLs (`http:`, `https:`, `mailto:`, `#anchor`, safe relative paths) and image sources (`http:`, `https:`, safe local asset paths, raster `data:image/*` excluding SVG). Explicitly block `javascript:`, `vbscript:`, `data:text/html`, and `data:image/svg+xml`.
-* **Sanitized Markdown & Paste Parsing:** Strip dangerous tags (`script`, `iframe`, `object`, `embed`, `style`, `svg`, `form`), inline event handlers (`on*`), and unsafe attributes whenever converting untrusted Markdown or clipboard HTML into editor nodes.
+* **Sanitized HTML, Markdown & Paste Parsing:** Strip dangerous tags (`script`, `iframe`, `object`, `embed`, `style`, `svg`, `form`), inline event handlers (`on*`), and unsafe attributes whenever importing HTML, Markdown, or clipboard content into editor nodes.
 * **No Raw HTML String Injection:** Insert links and formatted content via structured ProseMirror/Tiptap node and mark objects—never by interpolating user input into HTML strings.
 * **Secret Boundaries:** Never hardcode credentials or expose private API keys in client bundles; any future integrations requiring secrets must run strictly server-side via environment variables.
 
@@ -72,14 +72,14 @@ WCAG 2.2 Level AA is the mandatory baseline standard for all interactive feature
 ## 6. Data Integrity & Zero Lock-In
 
 * **Atomic Undo/Redo:** Every custom editor action (smart inline word dragging, block/nested-list reordering, keyboard moves, image gallery edits) must dispatch as a clean ProseMirror transaction so `Ctrl/Cmd+Z` reverts it predictably in one step.
-* **Portable Markdown:** Export and serialize standard CommonMark + GFM without proprietary wrapper syntax so notes open cleanly in any other Markdown tool.
-* **Graceful Storage Fallbacks:** Catch `localStorage` quota or access errors gracefully without losing in-memory edits, and notify the user cleanly if local persistence is full.
+* **Portable HTML & Markdown:** Persist structured ProseMirror JSON locally, export self-contained semantic `.html` files (with an embedded checksum-verified JSON payload for lossless round-tripping back into Folio), and offer clean CommonMark + GFM `.md`/`.zip` export for plain-text interoperability.
+* **Graceful Storage Fallbacks:** Catch IndexedDB and `localStorage` quota or access errors gracefully without losing in-memory edits, and notify the user cleanly if local persistence is unavailable.
 
 ---
 
 ## 7. Typing Responsiveness & Media Hygiene
 
-* **Zero-Lag Editing:** Keep keystroke handling immediate; debounce secondary side effects such as live Split-view Markdown re-parsing.
+* **Zero-Lag Editing:** Keep keystroke handling immediate in ProseMirror JSON; debounce secondary persistence and history checkpointing.
 * **Automatic Image Hygiene:** Downscale and compress oversized pasted/dropped raster images automatically, lazy-load gallery tiles, and render resilient fallbacks if external images fail.
 * **Smooth Motion:** Animate only compositor-friendly properties (`transform`, `opacity`) for drag handles, hover states, and transitions.
 
@@ -87,7 +87,7 @@ WCAG 2.2 Level AA is the mandatory baseline standard for all interactive feature
 
 ## 8. Automated Tests for Pure Logic
 
-* **Cover High-Risk Invariants:** Maintain lightweight unit tests (MIT-licensed **Vitest**) for pure modules in `src/editor/`—including URL/HTML sanitization, Markdown round-tripping, and multilingual word counting—and run `npm test` alongside type-checking before shipping changes.
+* **Cover High-Risk Invariants:** Maintain lightweight unit tests (MIT-licensed **Vitest**) for pure modules in `src/folio-editor/` and `src/storage/`—including URL/HTML sanitization, dual-payload HTML round-tripping, drag-and-drop invariants, captions/alt accessibility, and multilingual word counting—and run `npm test` alongside type-checking before shipping changes.
 
 ---
 

@@ -3,7 +3,6 @@ import {
   Bold,
   CheckSquare,
   Code,
-  FileCode2,
   Heading2,
   ImagePlus,
   Italic,
@@ -63,20 +62,15 @@ const ITEM_ICONS: Record<
   images: ImagePlus,
   divider: Minus,
   textDirection: Languages,
-  markdownToggle: FileCode2,
   smartSpacing: Space,
 };
 
 const PRESETS: readonly {
   id: ToolbarPresetId;
-  labelKey:
-    | 'customizer.presetAll'
-    | 'customizer.presetMinimal'
-    | 'customizer.presetMarkdown';
+  labelKey: 'customizer.presetAll' | 'customizer.presetMinimal';
 }[] = [
   { id: 'all', labelKey: 'customizer.presetAll' },
   { id: 'minimal', labelKey: 'customizer.presetMinimal' },
-  { id: 'markdown', labelKey: 'customizer.presetMarkdown' },
 ];
 
 export const CustomizeToolbarModal: React.FC<CustomizeToolbarModalProps> = ({

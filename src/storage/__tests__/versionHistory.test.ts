@@ -145,12 +145,10 @@ describe('reverse-delta version history engine', () => {
 
     const first = appendRevision([], 'note-json', v1Json, {
       kind: 'auto',
-      format: 'json',
       now: 1000,
     });
     const second = appendRevision(first.revisions, 'note-json', v2Json, {
       kind: 'manual',
-      format: 'json',
       label: 'Switched to (a)',
       now: 2000,
     });
@@ -158,7 +156,6 @@ describe('reverse-delta version history engine', () => {
     // Word count reflects actual readable text ("1. First clause" / "(a) First clause revised"), not JSON keys
     expect(first.created.wordCount).toBeLessThanOrEqual(4);
     expect(second.created.wordCount).toBeLessThanOrEqual(5);
-    expect(second.created.format).toBe('json');
 
     // Reconstructing v1 returns the exact lossless JSON string
     expect(reconstructRevisionText(second.revisions, first.created.id)).toBe(

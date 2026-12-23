@@ -2,17 +2,15 @@ import type { JSONContent } from '@tiptap/core';
 import {
   EMPTY_PROSEMIRROR_DOC,
   deriveTitleFromDocJson,
-  docJsonToReadableText,
+  isValidProseMirrorDoc,
 } from './htmlDocument';
 import type { NoteRevision } from './versionHistory';
 
 export interface NoteRecord {
   id: string;
   title: string;
-  /** Authoritative ProseMirror JSON document (present on all new/migrated notes) */
-  docJson?: JSONContent;
-  /** Derived Markdown/text mirror used for Markdown export, search, and legacy compatibility */
-  markdown: string;
+  /** Authoritative ProseMirror JSON document */
+  docJson: JSONContent;
   createdAt: number;
   updatedAt: number;
 }
@@ -22,21 +20,6 @@ export interface StoredAssetRecord {
   dataUrl: string;
   createdAt: number;
 }
-
-export const WELCOME_NOTE_MARKDOWN = `# Welcome to Folio
-
-A calm space for writing notes, drafting structured outlines, and dropping in visual references—without print-page clutter.
-
-- Drag the handle beside any paragraph or bullet to reorder it, or drop a bullet onto another to nest it
-- Paste screenshots directly from your clipboard or drop image files anywhere to build an automatic grid
-- Export portable .html files that open anywhere and round-trip losslessly back into Folio
-
-1. Try switching numbered list styles from the toolbar dropdown (1., a., (a), i., A., or 1.1 legal outlines)
-   1. Press Tab inside a legal outline to nest sub-clauses automatically
-   2. Or type (a), a., i., or 1.1 at the start of any new line
-
-- [ ] Try changing the list numbering style above
-- [ ] Export this note as a portable .html file`;
 
 export const WELCOME_NOTE_JSON: JSONContent = {
   type: 'doc',
@@ -241,34 +224,6 @@ const memoryNotes = new Map<string, NoteRecord>();
 const memoryAssets = new Map<string, StoredAssetRecord>();
 const memoryRevisions = new Map<string, NoteRevision>();
 
-/**
- * Derives a clean, human-readable note title from the first heading or
- * non-empty line of Markdown content.
- */
-export function deriveNoteTitle(markdown: string): string {
-  const lines = markdown.split(/\r?\n/);
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    if (!trimmed) continue;
-    // Skip pure image lines or horizontal rules when looking for a title
-    if (/^!\[[^\]]*\]\([^)]+\)$/.test(trimmed) || /^[-*_]{3,}$/.test(trimmed)) {
-      continue;
-    }
-    const stripped = trimmed
-      .replace(/^#{1,6}\s+/, '')
-      .replace(/^[-*+]\s+(?:\[[ xX]\]\s+)?/, '')
-      .replace(/^\d+\.\s+/, '')
-      .replace(/^>\s+/, '')
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-      .replace(/[*_~`]/g, '')
-      .trim();
-    if (stripped) {
-      return stripped.length > 64 ? `${stripped.slice(0, 64)}…` : stripped;
-    }
-  }
-  return 'Untitled note';
-}
-
 export function slugifyFilename(title: string): string {
   const cleaned = title
     .toLowerCase()
@@ -278,26 +233,8 @@ export function slugifyFilename(title: string): string {
   return cleaned || 'folio-note';
 }
 
-export function createNoteRecord(markdown = ''): NoteRecord {
-  const now = Date.now();
-  const id =
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : `note_${now}_${Math.random().toString(36).slice(2, 8)}`;
-
-  return {
-    id,
-    title: deriveNoteTitle(markdown),
-    markdown,
-    ...(markdown.trim() === '' ? { docJson: EMPTY_PROSEMIRROR_DOC } : {}),
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
-export function createNoteRecordFromJson(
-  docJson: JSONContent,
-  markdown?: string,
+export function createNoteRecord(
+  docJson: JSONContent = EMPTY_PROSEMIRROR_DOC,
   titleOverride?: string
 ): NoteRecord {
   const now = Date.now();
@@ -306,14 +243,10 @@ export function createNoteRecordFromJson(
       ? crypto.randomUUID()
       : `note_${now}_${Math.random().toString(36).slice(2, 8)}`;
 
-  const derivedTitle = titleOverride?.trim() || deriveTitleFromDocJson(docJson);
-  const derivedMarkdown = markdown ?? docJsonToReadableText(docJson);
-
   return {
     id,
-    title: derivedTitle,
+    title: titleOverride?.trim() || deriveTitleFromDocJson(docJson),
     docJson,
-    markdown: derivedMarkdown,
     createdAt: now,
     updatedAt: now,
   };
@@ -370,7 +303,23 @@ export async function listNotes(): Promise<NoteRecord[]> {
       const tx = db.transaction(NOTES_STORE, 'readonly');
       const req = tx.objectStore(NOTES_STORE).getAll();
       req.onsuccess = () => {
-        const items = (req.result as NoteRecord[] | undefined) ?? [];
+        const rawItems = (req.result as Partial<NoteRecord>[] | undefined) ?? [];
+        const items: NoteRecord[] = rawItems
+          .filter((item): item is Partial<NoteRecord> & { id: string } =>
+            typeof item?.id === 'string'
+          )
+          .map((item) => {
+            const docJson = isValidProseMirrorDoc(item.docJson)
+              ? item.docJson
+              : EMPTY_PROSEMIRROR_DOC;
+            return {
+              id: item.id,
+              title: item.title || deriveTitleFromDocJson(docJson),
+              docJson,
+              createdAt: item.createdAt ?? Date.now(),
+              updatedAt: item.updatedAt ?? Date.now(),
+            };
+          });
         items.sort((a, b) => b.updatedAt - a.updatedAt);
         resolve(items);
       };

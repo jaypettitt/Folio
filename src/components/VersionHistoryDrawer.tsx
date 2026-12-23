@@ -10,7 +10,6 @@ import { useDialogFocus } from '../folio-editor';
 import { t } from '../i18n/messages';
 import {
   type NoteRevision,
-  type RevisionFormat,
   computeLineDiff,
   extractReadableTextFromPayload,
   reconstructRevisionText,
@@ -20,7 +19,6 @@ interface VersionHistoryDrawerProps {
   open: boolean;
   noteTitle: string;
   currentPayload: string;
-  currentFormat?: RevisionFormat;
   revisions: NoteRevision[];
   hasUncheckpointedChanges: boolean;
   onSaveSnapshot: (label?: string) => void;
@@ -49,7 +47,6 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
   open,
   noteTitle,
   currentPayload,
-  currentFormat = 'json',
   revisions,
   hasUncheckpointedChanges,
   onSaveSnapshot,
@@ -101,17 +98,14 @@ export const VersionHistoryDrawer: React.FC<VersionHistoryDrawerProps> = ({
   }, [revisions, selectedRevision]);
 
   const readableCurrent = useMemo(
-    () => extractReadableTextFromPayload(currentPayload, currentFormat),
-    [currentFormat, currentPayload]
+    () => extractReadableTextFromPayload(currentPayload),
+    [currentPayload]
   );
 
   const readableSelected = useMemo(() => {
     if (reconstructedPayload === null) return null;
-    return extractReadableTextFromPayload(
-      reconstructedPayload,
-      selectedRevision?.format
-    );
-  }, [reconstructedPayload, selectedRevision?.format]);
+    return extractReadableTextFromPayload(reconstructedPayload);
+  }, [reconstructedPayload]);
 
   const matchesCurrent =
     reconstructedPayload !== null && reconstructedPayload === currentPayload;

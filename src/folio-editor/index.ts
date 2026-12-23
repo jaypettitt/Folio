@@ -8,7 +8,6 @@ export { FolioEditor, type FolioEditorProps } from './FolioEditor';
 export {
   EditorToolbar,
   type EditorToolbarProps,
-  type ViewMode,
 } from './components/EditorToolbar';
 export {
   WysiwygSurface,
@@ -69,9 +68,12 @@ export {
 } from './fancyOrderedList';
 export {
   ImageGallery,
+  getEffectiveImageAlt,
   makeImageId,
+  packGalleryRows,
   type GalleryImage,
   type ImageGalleryOptions,
+  type IndexedGalleryImage,
 } from './imageGallery';
 export {
   createLocalImageStore,

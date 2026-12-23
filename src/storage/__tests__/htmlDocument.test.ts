@@ -281,4 +281,116 @@ describe('dual-payload portable HTML document', () => {
     expect(readable).toContain('(a) Written disclosures');
     expect(readable).toContain('(b) Oral disclosures');
   });
+
+  it('exports single images with visible figcaption and blank alt when explicit alt is empty, and round-trips losslessly', () => {
+    const singleCaptionDoc: JSONContent = {
+      type: 'doc',
+      content: [
+        {
+          type: 'imageGallery',
+          attrs: {
+            images: [
+              {
+                id: 'solo',
+                src: 'assets/sunset.jpg',
+                alt: '',
+                caption: 'Harbor light at 6:40 PM',
+                aspectRatio: 1.5,
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const html = buildPortableHtmlDocument({
+      title: 'Evening Walk',
+      docJson: singleCaptionDoc,
+    });
+    const visibleHtml = extractBetween(
+      html,
+      `<main id="${FOLIO_CONTENT_ELEMENT_ID}" class="folio-document">`,
+      '</main>'
+    );
+    const scriptJson = extractBetween(
+      html,
+      `<script type="application/json" id="${FOLIO_DOC_SCRIPT_ID}">`,
+      '</script>'
+    );
+
+    expect(visibleHtml).toContain('class="folio-figure"');
+    expect(visibleHtml).toContain('<figcaption>Harbor light at 6:40 PM</figcaption>');
+    // Avoids duplicating visible caption into alt
+    expect(visibleHtml).toContain('alt=""');
+    expect(visibleHtml).toContain('data-caption="Harbor light at 6:40 PM"');
+
+    const verified = verifyEmbeddedFolioEnvelope(scriptJson, visibleHtml);
+    expect(verified.valid).toBe(true);
+    if (verified.valid) {
+      expect(verified.docJson).toEqual(singleCaptionDoc);
+    }
+
+    expect(docJsonToReadableText(singleCaptionDoc)).toContain(
+      'Harbor light at 6:40 PM'
+    );
+  });
+
+  it('exports multi-image collages with balanced rows, hidden per-image captions, fallback alt, and optional collage caption', () => {
+    const collageDoc: JSONContent = {
+      type: 'doc',
+      content: [
+        {
+          type: 'imageGallery',
+          attrs: {
+            caption: 'Autumn field notes — Kyoto',
+            images: [
+              {
+                id: 'img1',
+                src: 'assets/a.jpg',
+                alt: '',
+                caption: 'Cedar gate entrance',
+                aspectRatio: 1.6,
+              },
+              {
+                id: 'img2',
+                src: 'assets/b.jpg',
+                alt: 'Stone lantern covered in moss',
+                caption: 'North garden path',
+                aspectRatio: 1.2,
+              },
+              {
+                id: 'img3',
+                src: 'assets/c.jpg',
+                alt: '',
+                aspectRatio: 1.1,
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const visibleHtml = docJsonToHtml(collageDoc);
+    // Uses balanced collage rows (3 images with wide first image -> 2 rows)
+    expect(visibleHtml).toContain('class="folio-gallery"');
+    expect(visibleHtml.match(/class="folio-gallery-row"/g)?.length).toBe(2);
+    // Only the shared collage-level caption renders as a visible <figcaption>
+    expect(visibleHtml.match(/<figcaption>/g)?.length).toBe(1);
+    expect(visibleHtml).toContain(
+      '<figcaption>Autumn field notes — Kyoto</figcaption>'
+    );
+    // Per-image captions stay hidden in attributes, and blank alt falls back to hidden caption
+    expect(visibleHtml).toContain('alt="Cedar gate entrance"');
+    expect(visibleHtml).toContain('title="Cedar gate entrance"');
+    expect(visibleHtml).toContain('data-caption="Cedar gate entrance"');
+    // Explicit alt wins over hidden caption
+    expect(visibleHtml).toContain('alt="Stone lantern covered in moss"');
+    expect(visibleHtml).toContain('data-caption="North garden path"');
+
+    const readable = docJsonToReadableText(collageDoc);
+    expect(readable).toContain('Autumn field notes — Kyoto');
+    expect(readable).toContain('Cedar gate entrance');
+    expect(readable).toContain('North garden path');
+  });
 });
+

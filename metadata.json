@@ -1,6 +1,6 @@
 {
   "name": "Folio",
-  "description": "A WYSIWYG-first writing studio with seamless Markdown round-tripping, block drag handles, and smart inline text dragging.",
+  "description": "A vibe-coded, embeddable WYSIWYG rich text editor with a lean UI. Based on Tiptap and ProseMirror, and saves files as HTML for high document portability. MIT licensed.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

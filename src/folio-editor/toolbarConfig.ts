@@ -17,8 +17,7 @@ export type ToolbarItemId =
   | 'images'
   | 'divider'
   | 'textDirection'
-  | 'smartSpacing'
-  | 'markdownToggle';
+  | 'smartSpacing';
 
 export type ToolbarGroupId =
   | 'historyAndStyle'
@@ -26,7 +25,7 @@ export type ToolbarGroupId =
   | 'blocks'
   | 'writingAids';
 
-export type ToolbarPresetId = 'all' | 'minimal' | 'markdown';
+export type ToolbarPresetId = 'all' | 'minimal';
 
 export type ToolbarPreferences = Record<ToolbarItemId, boolean>;
 
@@ -146,11 +145,6 @@ export const TOOLBAR_ITEMS: readonly ToolbarItemDefinition[] = [
     labelKey: 'toolbar.textDirection',
   },
   {
-    id: 'markdownToggle',
-    group: 'writingAids',
-    labelKey: 'toolbar.markdownToggle',
-  },
-  {
     id: 'smartSpacing',
     group: 'writingAids',
     labelKey: 'toolbar.smartSpacing',
@@ -170,20 +164,6 @@ const PRESET_VISIBLE_SETS: Record<ToolbarPresetId, ReadonlySet<ToolbarItemId>> =
     'bulletList',
     'images',
   ]),
-  markdown: new Set<ToolbarItemId>([
-    'undoRedo',
-    'textStyle',
-    'bold',
-    'italic',
-    'inlineCode',
-    'link',
-    'bulletList',
-    'orderedList',
-    'taskList',
-    'codeBlock',
-    'images',
-    'markdownToggle',
-  ]),
 };
 
 export function applyToolbarPreset(preset: ToolbarPresetId): ToolbarPreferences {
@@ -198,7 +178,7 @@ export function applyToolbarPreset(preset: ToolbarPresetId): ToolbarPreferences 
 /**
  * Clean default toolbar for everyday writing: hides the Smart Spacing switch
  * (smart spacing stays active automatically) while keeping formatting, lists,
- * images, direction, and an optional Markdown toggle easily accessible.
+ * images, and text direction easily accessible.
  */
 export function getDefaultToolbarPreferences(): ToolbarPreferences {
   return {
@@ -238,7 +218,7 @@ export function parseToolbarPreferences(raw: string | null): ToolbarPreferences 
 export function getActiveToolbarPreset(
   prefs: ToolbarPreferences
 ): ToolbarPresetId | 'custom' {
-  for (const preset of ['all', 'minimal', 'markdown'] as const) {
+  for (const preset of ['all', 'minimal'] as const) {
     const visible = PRESET_VISIBLE_SETS[preset];
     const matches = ALL_IDS.every((id) => prefs[id] === visible.has(id));
     if (matches) return preset;

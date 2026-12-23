@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { FilePlus2, FolderOpen, Search, Trash2, X } from 'lucide-react';
 import { useDialogFocus } from '../folio-editor';
 import { t } from '../i18n/messages';
+import { docJsonToReadableText } from '../storage/htmlDocument';
 import type { NoteRecord } from '../storage/noteStore';
 
 interface NotesDrawerProps {
@@ -50,7 +51,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
     return notes.filter(
       (n) =>
         n.title.toLowerCase().includes(q) ||
-        n.markdown.toLowerCase().includes(q)
+        docJsonToReadableText(n.docJson).toLowerCase().includes(q)
     );
   }, [notes, query]);
 

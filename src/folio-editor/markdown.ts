@@ -290,13 +290,6 @@ export function prosemirrorToMarkdown(
   return blocks.join('\n\n').replace(/\n{3,}/g, '\n\n').trimEnd();
 }
 
-function defaultAspectRatioForSrc(src: string): number {
-  if (src.includes('book_cover')) return 0.75;
-  if (src.includes('ceramic_studio')) return 1.3333;
-  if (src.includes('coastline') || src.includes('writing_desk')) return 1.7778;
-  return 1.5;
-}
-
 const EMPTY_TASK_SENTINEL = '\uE000FOLIO_EMPTY_TASK\uE001';
 const EMPTY_TASK_LINE_RE = /^(\s*[-*+]\s+\[[ xX]\])[ \t\r]*$/;
 const CODE_FENCE_RE = /^\s*(`{3,}|~{3,})/;
@@ -521,7 +514,7 @@ export function markdownToHtml(
           id: `md_img_${i}_${normalizedSrc.slice(-8)}`,
           src: normalizedSrc,
           alt: img.getAttribute('alt') ?? 'Image',
-          aspectRatio: defaultAspectRatioForSrc(normalizedSrc),
+          aspectRatio: 1.5,
         };
       });
 

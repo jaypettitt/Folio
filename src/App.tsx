@@ -9,140 +9,47 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { VersionHistoryDrawer } from './components/VersionHistoryDrawer';
-import {
-  FolioEditor,
-  THEME_STORAGE_KEY,
-  TOOLBAR_STORAGE_KEY,
-  type ThemePreferences,
-  type ToolbarItemId,
-  type ToolbarPreferences,
-  type ToolbarPresetId,
-  applyToolbarPreset,
-  buildExportableThemeFile,
-  buildThemeCss,
-  countMultilingualWords,
-  drainLegacyLocalStorageAssets,
-  getDefaultThemePreferences,
-  getDefaultToolbarPreferences,
-  getStoredAssetDataUrl,
-  getThemeScheme,
-  hydrateAssetCache,
-  markdownToHtml,
-  parseHtmlWithEditorSchema,
-  parseThemePreferences,
-  parseToolbarPreferences,
-  prosemirrorToMarkdown,
-  registerImportedAsset,
-  setAssetPersistenceHandler,
-} from './folio-editor';
+import { FolioEditor, countMultilingualWords } from './folio-editor';
+import { useAppPreferences } from './hooks/useAppPreferences';
+import { useNotesLibrary } from './hooks/useNotesLibrary';
+import { useVersionHistory } from './hooks/useVersionHistory';
 import { t } from './i18n/messages';
 import {
-  EMPTY_PROSEMIRROR_DOC,
-  buildPortableHtmlDocument,
   countImagesInDocJson,
-  deriveTitleFromDocJson,
   docJsonToReadableText,
-  isValidProseMirrorDoc,
-  parseImportedHtmlDocument,
-  remapAssetPathsInDocJson,
-  sanitizeProseMirrorDoc,
 } from './storage/htmlDocument';
 import {
-  buildNoteExportPayload,
-  parseImportedZipBundle,
-} from './storage/noteBundle';
-import {
-  type NoteRecord,
-  WELCOME_NOTE_JSON,
-  WELCOME_NOTE_MARKDOWN,
-  commitRevisionBatch,
-  createNoteRecord,
-  createNoteRecordFromJson,
-  deleteNote as deleteNoteFromDb,
-  deriveNoteTitle,
-  listNotes,
-  listRevisions,
-  loadAllAssets,
-  saveAsset,
-  saveNote,
-  slugifyFilename,
-} from './storage/noteStore';
-import {
-  type NoteRevision,
-  type RevisionFormat,
-  type RevisionKind,
-  appendRevision,
-} from './storage/versionHistory';
-
-const LEGACY_NOTE_KEY = 'folio_document_markdown_v3';
-const ACTIVE_NOTE_ID_KEY = 'folio_active_note_id_v1';
-const THEME_STYLE_ELEMENT_ID = 'folio-custom-theme';
-const HISTORY_IDLE_MS = 25_000;
-const HISTORY_MAX_WAIT_MS = 120_000;
-
-function getSerializedNotePayload(note: NoteRecord): {
-  payload: string;
-  format: RevisionFormat;
-} {
-  if (note.docJson) {
-    return { payload: JSON.stringify(note.docJson), format: 'json' };
-  }
-  return { payload: note.markdown, format: 'markdown' };
-}
+  exportNoteAsHtml,
+  exportNoteAsMarkdown,
+  importNoteFromFile,
+} from './storage/noteTransfer';
 
 export default function App() {
-  const [notes, setNotes] = useState<NoteRecord[]>(() => [
-    createNoteRecordFromJson(WELCOME_NOTE_JSON, WELCOME_NOTE_MARKDOWN),
-  ]);
-  const [activeNoteId, setActiveNoteId] = useState<string>(() => notes[0].id);
-  const [libraryReady, setLibraryReady] = useState(false);
-
   const [notesDrawerOpen, setNotesDrawerOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [customizeToolbarOpen, setCustomizeToolbarOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const [revisions, setRevisions] = useState<NoteRevision[]>([]);
-
-  const [themePrefs, setThemePrefs] = useState<ThemePreferences>(() => {
-    try {
-      return parseThemePreferences(localStorage.getItem(THEME_STORAGE_KEY));
-    } catch {
-      return getDefaultThemePreferences();
-    }
-  });
-  const [toolbarPrefs, setToolbarPrefs] = useState<ToolbarPreferences>(() => {
-    try {
-      return parseToolbarPreferences(localStorage.getItem(TOOLBAR_STORAGE_KEY));
-    } catch {
-      return getDefaultToolbarPreferences();
-    }
-  });
 
   const [feedback, setFeedback] = useState<string | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
-  const saveTimerRef = useRef<number | null>(null);
-  const historyIdleTimerRef = useRef<number | null>(null);
-  const historyMaxTimerRef = useRef<number | null>(null);
-  const revisionsRef = useRef<NoteRevision[]>([]);
-  revisionsRef.current = revisions;
-  const revisionsNoteIdRef = useRef<string | null>(null);
-  const baselinePayloadRef = useRef<{
-    payload: string;
-    format: RevisionFormat;
-  } | null>(null);
   const editorFocusRef = useRef<(() => void) | null>(null);
   const editorInstanceRef = useRef<Editor | null>(null);
-  const [editorReadyTick, setEditorReadyTick] = useState(0);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
+  const showFeedback = useCallback((message: string) => {
+    setFeedback(message);
+    if (feedbackTimerRef.current) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setFeedback(null);
+    }, 2800);
+  }, []);
+
   const handleEditorReady = useCallback((instance: Editor | null) => {
     editorInstanceRef.current = instance;
-    if (instance) {
-      setEditorReadyTick((n) => n + 1);
-    }
   }, []);
 
   useEffect(() => {
@@ -168,315 +75,67 @@ export default function App() {
     };
   }, [exportMenuOpen]);
 
-  const showFeedback = useCallback((message: string) => {
-    setFeedback(message);
-    if (feedbackTimerRef.current) {
-      window.clearTimeout(feedbackTimerRef.current);
-    }
-    feedbackTimerRef.current = window.setTimeout(() => {
-      setFeedback(null);
-    }, 2800);
-  }, []);
+  const {
+    themePrefs,
+    toolbarPrefs,
+    themeCssResult,
+    persistThemePrefs,
+    handleResetTheme,
+    handleImportThemeCss,
+    handleExportThemeCss,
+    handleToggleToolbarItem,
+    handleApplyToolbarPreset,
+    handleResetToolbarPrefs,
+  } = useAppPreferences(showFeedback);
 
-  // Hydrate IndexedDB notes & pasted image assets once on startup
-  useEffect(() => {
-    let cancelled = false;
+  const {
+    notes,
+    activeNote,
+    activeNoteRef,
+    activeNoteId,
+    libraryReady,
+    selectNote,
+    updateActiveNoteDoc,
+    createNewNote,
+    addImportedNote,
+    deleteNoteById,
+  } = useNotesLibrary();
 
-    setAssetPersistenceHandler((path, dataUrl) => {
-      void saveAsset(path, dataUrl);
-    });
-
-    async function hydrate() {
-      const legacyAssets = drainLegacyLocalStorageAssets();
-      for (const item of legacyAssets) {
-        void saveAsset(item.path, item.dataUrl);
-      }
-
-      const storedAssets = await loadAllAssets();
-      hydrateAssetCache(storedAssets);
-
-      const storedNotes = await listNotes();
-      if (cancelled) return;
-
-      if (storedNotes.length > 0) {
-        let preferredId = storedNotes[0].id;
-        try {
-          const savedActive = localStorage.getItem(ACTIVE_NOTE_ID_KEY);
-          if (savedActive && storedNotes.some((n) => n.id === savedActive)) {
-            preferredId = savedActive;
-          }
-        } catch {
-          // Ignore storage read errors
-        }
-        setNotes(storedNotes);
-        setActiveNoteId(preferredId);
-      } else {
-        // Migrate any existing single-note content from earlier localStorage builds
-        let legacyMarkdown: string | null = null;
-        try {
-          const legacy = localStorage.getItem(LEGACY_NOTE_KEY);
-          if (legacy && legacy.trim().length > 0) {
-            legacyMarkdown = legacy;
-            localStorage.removeItem(LEGACY_NOTE_KEY);
-          }
-        } catch {
-          // Ignore storage errors
-        }
-
-        const firstNote = legacyMarkdown
-          ? createNoteRecord(legacyMarkdown)
-          : createNoteRecordFromJson(WELCOME_NOTE_JSON, WELCOME_NOTE_MARKDOWN);
-        await saveNote(firstNote);
-        if (cancelled) return;
-        setNotes([firstNote]);
-        setActiveNoteId(firstNote.id);
-      }
-
-      setLibraryReady(true);
-    }
-
-    void hydrate();
-
-    return () => {
-      cancelled = true;
-      setAssetPersistenceHandler(null);
-    };
-  }, []);
-
-  // Remember the active note ID cleanly
-  useEffect(() => {
-    if (!libraryReady || !activeNoteId) return;
-    try {
-      localStorage.setItem(ACTIVE_NOTE_ID_KEY, activeNoteId);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [activeNoteId, libraryReady]);
-
-  const themeCssResult = useMemo(() => buildThemeCss(themePrefs), [themePrefs]);
-  const isDarkScheme = getThemeScheme(themePrefs.scheme).isDark;
-
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDarkScheme);
-    const themeColorMeta = document.querySelector<HTMLMetaElement>(
-      'meta[name="theme-color"]'
-    );
-    if (themeColorMeta) {
-      themeColorMeta.content = isDarkScheme ? '#13161C' : '#FFFFFF';
-    }
-  }, [isDarkScheme]);
-
-  useEffect(() => {
-    let styleEl = document.getElementById(
-      THEME_STYLE_ELEMENT_ID
-    ) as HTMLStyleElement | null;
-    if (!styleEl) {
-      styleEl = document.createElement('style');
-      styleEl.id = THEME_STYLE_ELEMENT_ID;
-      document.head.appendChild(styleEl);
-    }
-    styleEl.textContent = themeCssResult.css;
-  }, [themeCssResult.css]);
-
-  const activeNote = useMemo(
-    () => notes.find((n) => n.id === activeNoteId) ?? notes[0],
-    [activeNoteId, notes]
-  );
-  const activeNoteRef = useRef<NoteRecord>(activeNote);
-  activeNoteRef.current = activeNote;
-
-  // Seamlessly upgrade any legacy Markdown-only note to canonical ProseMirror JSON once editor schema is ready
-  useEffect(() => {
-    const editor = editorInstanceRef.current;
-    if (!libraryReady || !editor || !activeNote || activeNote.docJson) return;
-
-    const migratedJson = parseHtmlWithEditorSchema(
-      editor,
-      markdownToHtml(activeNote.markdown)
-    );
-    const migratedNote: NoteRecord = {
-      ...activeNote,
-      docJson: migratedJson,
-      title: deriveTitleFromDocJson(migratedJson),
-    };
-    setNotes((prev) =>
-      prev.map((n) => (n.id === migratedNote.id ? migratedNote : n))
-    );
-    void saveNote(migratedNote);
-  }, [activeNote, editorReadyTick, libraryReady]);
-
-  const clearHistoryTimers = useCallback(() => {
-    if (historyIdleTimerRef.current) {
-      window.clearTimeout(historyIdleTimerRef.current);
-      historyIdleTimerRef.current = null;
-    }
-    if (historyMaxTimerRef.current) {
-      window.clearTimeout(historyMaxTimerRef.current);
-      historyMaxTimerRef.current = null;
-    }
-  }, []);
-
-  /**
-   * Commits a checkpoint for `noteId` using hybrid reverse deltas. If this is
-   * the note's first edit, automatically seeds the pre-edit baseline as v1 so
-   * even the initial document state remains recoverable.
-   */
-  const commitHistoryCheckpoint = useCallback(
-    (
-      noteId: string,
-      payload: string,
-      options: { kind: RevisionKind; format: RevisionFormat; label?: string }
-    ): NoteRevision | null => {
-      if (revisionsNoteIdRef.current !== noteId) return null;
-
-      let working = revisionsRef.current;
-      const batchToSave = new Map<string, NoteRevision>();
-      const allPruned: string[] = [];
-      const now = Date.now();
-
-      if (
-        working.length === 0 &&
-        baselinePayloadRef.current !== null &&
-        baselinePayloadRef.current.payload !== payload
-      ) {
-        const baselineResult = appendRevision(
-          working,
-          noteId,
-          baselinePayloadRef.current.payload,
-          {
-            kind: 'auto',
-            format: baselinePayloadRef.current.format,
-            label: t('history.initialLabel'),
-            now: now - 1000,
-          }
-        );
-        working = baselineResult.revisions;
-        for (const rev of baselineResult.toSave) {
-          batchToSave.set(rev.id, rev);
-        }
-        allPruned.push(...baselineResult.prunedIds);
-      }
-
-      const latestSnapshot = working[0]?.snapshot;
-      if (options.kind === 'auto' && latestSnapshot === payload) {
-        return null;
-      }
-
-      const result = appendRevision(working, noteId, payload, {
-        kind: options.kind,
-        format: options.format,
-        label: options.label,
-        now,
-      });
-
-      for (const rev of result.toSave) {
-        batchToSave.set(rev.id, rev);
-      }
-      allPruned.push(...result.prunedIds);
-
-      revisionsRef.current = result.revisions;
-      setRevisions(result.revisions);
-      void commitRevisionBatch(Array.from(batchToSave.values()), allPruned);
-      return result.created;
+  const handleApplyRestoredDoc = useCallback(
+    (restoredDocJson: JSONContent) => {
+      updateActiveNoteDoc(restoredDocJson, { immediate: true });
     },
-    []
+    [updateActiveNoteDoc]
   );
 
-  const flushActiveNoteCheckpoint = useCallback(() => {
-    clearHistoryTimers();
-    const current = activeNoteRef.current;
-    if (!current || revisionsNoteIdRef.current !== current.id) return;
-    const { payload, format } = getSerializedNotePayload(current);
-    commitHistoryCheckpoint(current.id, payload, { kind: 'auto', format });
-  }, [clearHistoryTimers, commitHistoryCheckpoint]);
-
-  // Load persisted reverse-delta revisions whenever the active note changes
-  useEffect(() => {
-    if (!libraryReady || !activeNote.id) return;
-    let cancelled = false;
-    const noteId = activeNote.id;
-    const initialSerialized = getSerializedNotePayload(activeNote);
-
-    revisionsNoteIdRef.current = null;
-    setRevisions([]);
-
-    void listRevisions(noteId).then((loaded) => {
-      if (cancelled) return;
-      revisionsNoteIdRef.current = noteId;
-      baselinePayloadRef.current =
-        loaded.length === 0 ? initialSerialized : null;
-      revisionsRef.current = loaded;
-      setRevisions(loaded);
-    });
-
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeNote.id, libraryReady]);
-
-  // Flush any pending auto-checkpoint if the tab is hidden or closing
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        flushActiveNoteCheckpoint();
-      }
-    };
-    window.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => {
-      window.removeEventListener('visibilitychange', handleVisibilityChange);
-      clearHistoryTimers();
-    };
-  }, [clearHistoryTimers, flushActiveNoteCheckpoint]);
-
-  const scheduleHistoryCheckpoint = useCallback(() => {
-    if (historyIdleTimerRef.current) {
-      window.clearTimeout(historyIdleTimerRef.current);
-    }
-    historyIdleTimerRef.current = window.setTimeout(() => {
-      flushActiveNoteCheckpoint();
-    }, HISTORY_IDLE_MS);
-
-    if (!historyMaxTimerRef.current) {
-      historyMaxTimerRef.current = window.setTimeout(() => {
-        flushActiveNoteCheckpoint();
-      }, HISTORY_MAX_WAIT_MS);
-    }
-  }, [flushActiveNoteCheckpoint]);
+  const {
+    historyOpen,
+    setHistoryOpen,
+    revisions,
+    currentPayload,
+    hasUncheckpointedChanges,
+    clearHistoryTimers,
+    flushActiveNoteCheckpoint,
+    scheduleHistoryCheckpoint,
+    handleOpenHistory,
+    handleSaveSnapshot,
+    handleRestoreRevision,
+    handleCopyRevisionText,
+  } = useVersionHistory({
+    activeNote,
+    activeNoteRef,
+    libraryReady,
+    editorInstanceRef,
+    onApplyRestoredDoc: handleApplyRestoredDoc,
+    onFeedback: showFeedback,
+  });
 
   const handleNoteJsonChange = useCallback(
     (nextJson: JSONContent) => {
-      const current = activeNoteRef.current;
-      const targetId = current.id;
-      const now = Date.now();
-      const editor = editorInstanceRef.current;
-      const derivedMarkdown = editor
-        ? prosemirrorToMarkdown(editor.state.doc, 'asset-ref')
-        : docJsonToReadableText(nextJson);
-      const updatedNote: NoteRecord = {
-        ...current,
-        docJson: nextJson,
-        markdown: derivedMarkdown,
-        title: deriveTitleFromDocJson(nextJson),
-        updatedAt: now,
-      };
-
-      setNotes((prev) =>
-        prev
-          .map((n) => (n.id === targetId ? updatedNote : n))
-          .sort((a, b) => b.updatedAt - a.updatedAt)
-      );
-
-      if (saveTimerRef.current) {
-        window.clearTimeout(saveTimerRef.current);
-      }
-      saveTimerRef.current = window.setTimeout(() => {
-        void saveNote(updatedNote);
-      }, 180);
-
+      updateActiveNoteDoc(nextJson);
       scheduleHistoryCheckpoint();
     },
-    [scheduleHistoryCheckpoint]
+    [scheduleHistoryCheckpoint, updateActiveNoteDoc]
   );
 
   const handleSelectNote = useCallback(
@@ -484,229 +143,37 @@ export default function App() {
       if (nextId !== activeNoteRef.current.id) {
         flushActiveNoteCheckpoint();
       }
-      setActiveNoteId(nextId);
+      selectNote(nextId);
     },
-    [flushActiveNoteCheckpoint]
-  );
-
-  const handleOpenHistory = useCallback(() => {
-    const current = activeNoteRef.current;
-    const currentSerialized = getSerializedNotePayload(current);
-    if (
-      revisionsNoteIdRef.current === current.id &&
-      revisionsRef.current.length === 0 &&
-      baselinePayloadRef.current !== null &&
-      baselinePayloadRef.current.payload !== currentSerialized.payload
-    ) {
-      const seeded = appendRevision(
-        [],
-        current.id,
-        baselinePayloadRef.current.payload,
-        {
-          kind: 'auto',
-          format: baselinePayloadRef.current.format,
-          label: t('history.initialLabel'),
-          now: current.createdAt || Date.now() - 1000,
-        }
-      );
-      revisionsRef.current = seeded.revisions;
-      setRevisions(seeded.revisions);
-      void commitRevisionBatch(seeded.toSave, seeded.prunedIds);
-    }
-    setHistoryOpen(true);
-  }, []);
-
-  const handleSaveSnapshot = useCallback(
-    (label?: string) => {
-      clearHistoryTimers();
-      const current = activeNoteRef.current;
-      const { payload, format } = getSerializedNotePayload(current);
-      const saved = commitHistoryCheckpoint(current.id, payload, {
-        kind: 'manual',
-        format,
-        label,
-      });
-      if (saved) {
-        showFeedback(t('history.feedbackSnapshotSaved'));
-      }
-    },
-    [clearHistoryTimers, commitHistoryCheckpoint, showFeedback]
-  );
-
-  const handleRestoreRevision = useCallback(
-    (revision: NoteRevision, reconstructedPayload: string) => {
-      clearHistoryTimers();
-      const current = activeNoteRef.current;
-      const currentSerialized = getSerializedNotePayload(current);
-
-      // Save the current draft first so even restoring is 100% reversible in History
-      if (revisionsRef.current[0]?.snapshot !== currentSerialized.payload) {
-        commitHistoryCheckpoint(current.id, currentSerialized.payload, {
-          kind: 'auto',
-          format: currentSerialized.format,
-        });
-      }
-
-      let restoredDocJson: JSONContent | undefined;
-      let restoredMarkdown = reconstructedPayload;
-      let restoredFormat: RevisionFormat = revision.format ?? 'markdown';
-
-      if (
-        restoredFormat === 'json' ||
-        reconstructedPayload.trimStart().startsWith('{"type":"doc"')
-      ) {
-        try {
-          const parsed: unknown = JSON.parse(reconstructedPayload);
-          if (isValidProseMirrorDoc(parsed)) {
-            restoredDocJson = sanitizeProseMirrorDoc(parsed);
-            restoredMarkdown = docJsonToReadableText(restoredDocJson);
-            restoredFormat = 'json';
-          }
-        } catch {
-          // Fall back to Markdown restore below
-        }
-      }
-
-      if (!restoredDocJson) {
-        const editor = editorInstanceRef.current;
-        restoredDocJson = editor
-          ? parseHtmlWithEditorSchema(editor, markdownToHtml(reconstructedPayload))
-          : EMPTY_PROSEMIRROR_DOC;
-        restoredMarkdown = reconstructedPayload;
-        restoredFormat = 'json';
-      }
-
-      const restoredPayload = JSON.stringify(restoredDocJson);
-      commitHistoryCheckpoint(current.id, restoredPayload, {
-        kind: 'restore',
-        format: restoredFormat,
-        label: t('history.restoredLabel', { seq: revision.seq }),
-      });
-
-      const updatedNote: NoteRecord = {
-        ...current,
-        docJson: restoredDocJson,
-        markdown: restoredMarkdown,
-        title: deriveTitleFromDocJson(restoredDocJson),
-        updatedAt: Date.now(),
-      };
-      setNotes((prev) =>
-        prev
-          .map((n) => (n.id === current.id ? updatedNote : n))
-          .sort((a, b) => b.updatedAt - a.updatedAt)
-      );
-      void saveNote(updatedNote);
-      setHistoryOpen(false);
-      showFeedback(t('history.feedbackRestored', { seq: revision.seq }));
-    },
-    [clearHistoryTimers, commitHistoryCheckpoint, showFeedback]
-  );
-
-  const handleCopyRevisionText = useCallback(
-    async (text: string) => {
-      try {
-        await navigator.clipboard.writeText(text);
-        showFeedback(t('history.feedbackCopied'));
-      } catch {
-        showFeedback('Could not access clipboard');
-      }
-    },
-    [showFeedback]
+    [activeNoteRef, flushActiveNoteCheckpoint, selectNote]
   );
 
   const handleCreateNote = useCallback(() => {
     flushActiveNoteCheckpoint();
-    const fresh = createNoteRecord('');
-    setNotes((prev) => [fresh, ...prev]);
-    setActiveNoteId(fresh.id);
-    void saveNote(fresh);
+    createNewNote();
     showFeedback(t('notes.feedbackCreated'));
     window.setTimeout(() => editorFocusRef.current?.(), 40);
-  }, [flushActiveNoteCheckpoint, showFeedback]);
+  }, [createNewNote, flushActiveNoteCheckpoint, showFeedback]);
 
   const handleDeleteNote = useCallback(
     (id: string) => {
       if (id === activeNoteId) {
         clearHistoryTimers();
       }
-      void deleteNoteFromDb(id);
-      setNotes((prev) => {
-        const remaining = prev.filter((n) => n.id !== id);
-        if (remaining.length === 0) {
-          const fresh = createNoteRecord('');
-          void saveNote(fresh);
-          setActiveNoteId(fresh.id);
-          return [fresh];
-        }
-        if (id === activeNoteId) {
-          setActiveNoteId(remaining[0].id);
-        }
-        return remaining;
-      });
+      deleteNoteById(id);
       showFeedback(t('notes.feedbackDeleted'));
     },
-    [activeNoteId, clearHistoryTimers, showFeedback]
+    [activeNoteId, clearHistoryTimers, deleteNoteById, showFeedback]
   );
 
   const handleExportHtmlNote = useCallback(() => {
     setExportMenuOpen(false);
-    const docJson =
-      activeNote.docJson ??
-      (editorInstanceRef.current
-        ? editorInstanceRef.current.getJSON()
-        : EMPTY_PROSEMIRROR_DOC);
-    const html = buildPortableHtmlDocument({
-      title: activeNote.title,
-      docJson,
-      resolveAssetDataUrl: getStoredAssetDataUrl,
-    });
-    const filename = `${slugifyFilename(activeNote.title)}.html`;
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-
-    showFeedback(t('notes.feedbackExportedHtml', { filename }));
+    showFeedback(exportNoteAsHtml(activeNote));
   }, [activeNote, showFeedback]);
 
   const handleExportMarkdownNote = useCallback(() => {
     setExportMenuOpen(false);
-    const liveMarkdown = editorInstanceRef.current
-      ? prosemirrorToMarkdown(editorInstanceRef.current.state.doc, 'asset-ref')
-      : activeNote.markdown;
-    const payload = buildNoteExportPayload(
-      activeNote.title,
-      liveMarkdown,
-      getStoredAssetDataUrl
-    );
-    const blobBytes = new Uint8Array(payload.data);
-    const blob = new Blob([blobBytes], { type: payload.mimeType });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = payload.filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-
-    if (payload.isBundle) {
-      showFeedback(
-        t('notes.feedbackExportedZip', {
-          filename: payload.filename,
-          count: payload.assetCount,
-        })
-      );
-    } else {
-      showFeedback(
-        t('notes.feedbackExportedMd', { filename: payload.filename })
-      );
-    }
+    showFeedback(exportNoteAsMarkdown(activeNote, editorInstanceRef.current));
   }, [activeNote, showFeedback]);
 
   const handleImportFileChange = useCallback(
@@ -716,190 +183,29 @@ export default function App() {
       if (!file) return;
 
       try {
-        const lowerName = file.name.toLowerCase();
-        const editor = editorInstanceRef.current;
-
-        if (lowerName.endsWith('.html') || lowerName.endsWith('.htm')) {
-          const rawHtml = await file.text();
-          const parsed = parseImportedHtmlDocument(rawHtml);
-          const pathMap = new Map<string, string>();
-
-          for (const asset of parsed.assets) {
-            const finalPath = registerImportedAsset(asset.path, asset.dataUrl);
-            if (finalPath !== asset.path) {
-              pathMap.set(asset.path, finalPath);
-            }
-          }
-
-          let importedDoc: JSONContent;
-          if (parsed.source === 'folio-json' && parsed.docJson) {
-            importedDoc = remapAssetPathsInDocJson(parsed.docJson, pathMap);
-          } else {
-            let safeHtml = parsed.sanitizedHtml ?? '<p></p>';
-            for (const [oldPath, newPath] of pathMap.entries()) {
-              safeHtml = safeHtml.split(oldPath).join(newPath);
-            }
-            importedDoc = editor
-              ? parseHtmlWithEditorSchema(editor, safeHtml)
-              : EMPTY_PROSEMIRROR_DOC;
-          }
-
-          flushActiveNoteCheckpoint();
-          const newNote = createNoteRecordFromJson(
-            importedDoc,
-            undefined,
-            parsed.title
-          );
-          await saveNote(newNote);
-          setNotes((prev) => [newNote, ...prev]);
-          setActiveNoteId(newNote.id);
-          showFeedback(
-            parsed.checksumMismatch
-              ? t('notes.feedbackImportedEditedHtml', { title: newNote.title })
-              : t('notes.feedbackImported', { title: newNote.title })
-          );
-          return;
-        }
-
-        let importedMarkdown = '';
-        if (lowerName.endsWith('.zip')) {
-          const buffer = await file.arrayBuffer();
-          const result = parseImportedZipBundle(new Uint8Array(buffer));
-          importedMarkdown = result.markdown;
-
-          for (const asset of result.assets) {
-            const finalPath = registerImportedAsset(asset.path, asset.dataUrl);
-            if (finalPath !== asset.path) {
-              importedMarkdown = importedMarkdown
-                .split(`(${asset.path})`)
-                .join(`(${finalPath})`);
-            }
-          }
-        } else {
-          importedMarkdown = await file.text();
-        }
-
+        const { note, feedbackMessage } = await importNoteFromFile(
+          file,
+          editorInstanceRef.current
+        );
         flushActiveNoteCheckpoint();
-        const importedDoc = editor
-          ? parseHtmlWithEditorSchema(editor, markdownToHtml(importedMarkdown))
-          : undefined;
-        const newNote = importedDoc
-          ? createNoteRecordFromJson(
-              importedDoc,
-              importedMarkdown,
-              deriveNoteTitle(importedMarkdown)
-            )
-          : createNoteRecord(importedMarkdown);
-        await saveNote(newNote);
-        setNotes((prev) => [newNote, ...prev]);
-        setActiveNoteId(newNote.id);
-        showFeedback(t('notes.feedbackImported', { title: newNote.title }));
+        await addImportedNote(note);
+        showFeedback(feedbackMessage);
       } catch (err) {
         const reason =
           err instanceof Error ? err.message : 'Unsupported file format';
         showFeedback(t('notes.feedbackImportFailed', { reason }));
       }
     },
-    [flushActiveNoteCheckpoint, showFeedback]
+    [addImportedNote, flushActiveNoteCheckpoint, showFeedback]
   );
-
-  const persistThemePrefs = useCallback((next: ThemePreferences) => {
-    setThemePrefs(next);
-    try {
-      localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Keep active theme in memory if local storage is unavailable
-    }
-  }, []);
-
-  const handleResetTheme = useCallback(() => {
-    persistThemePrefs(getDefaultThemePreferences());
-    showFeedback(t('appearance.feedbackReset'));
-  }, [persistThemePrefs, showFeedback]);
-
-  const handleImportThemeCss = useCallback(
-    (cssText: string) => {
-      persistThemePrefs({ ...themePrefs, customCss: cssText });
-      showFeedback(t('appearance.feedbackImported'));
-    },
-    [persistThemePrefs, showFeedback, themePrefs]
-  );
-
-  const handleExportThemeCss = useCallback(() => {
-    const cssFile = buildExportableThemeFile(themePrefs);
-    const blob = new Blob([cssFile], { type: 'text/css;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'folio-theme.css';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    showFeedback(t('appearance.feedbackExported'));
-  }, [showFeedback, themePrefs]);
-
-  const persistToolbarPrefs = useCallback((next: ToolbarPreferences) => {
-    setToolbarPrefs(next);
-    try {
-      localStorage.setItem(TOOLBAR_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Keep active preferences in memory if storage is unavailable
-    }
-  }, []);
-
-  const handleToggleToolbarItem = useCallback(
-    (id: ToolbarItemId) => {
-      persistToolbarPrefs({ ...toolbarPrefs, [id]: !toolbarPrefs[id] });
-    },
-    [persistToolbarPrefs, toolbarPrefs]
-  );
-
-  const handleApplyToolbarPreset = useCallback(
-    (preset: ToolbarPresetId) => {
-      persistToolbarPrefs(applyToolbarPreset(preset));
-      const presetLabelKey =
-        preset === 'minimal'
-          ? 'customizer.presetMinimal'
-          : preset === 'markdown'
-            ? 'customizer.presetMarkdown'
-            : 'customizer.presetAll';
-      showFeedback(
-        t('customizer.feedbackPreset', { preset: t(presetLabelKey) })
-      );
-    },
-    [persistToolbarPrefs, showFeedback]
-  );
-
-  const handleResetToolbarPrefs = useCallback(() => {
-    persistToolbarPrefs(getDefaultToolbarPreferences());
-    showFeedback(t('customizer.feedbackReset'));
-  }, [persistToolbarPrefs, showFeedback]);
 
   const metrics = useMemo(() => {
-    if (activeNote.docJson) {
-      const readable = docJsonToReadableText(activeNote.docJson);
-      const words = countMultilingualWords(readable);
-      const readMinutes = Math.max(1, Math.ceil(words / 220));
-      const imageCount = countImagesInDocJson(activeNote.docJson);
-      return { words, readMinutes, imageCount };
-    }
-    const md = activeNote.markdown;
-    const plain = md
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-      .replace(/```[\s\S]*?```/g, ' ')
-      .replace(/[#*_~`>\-\[\]()]/g, ' ')
-      .trim();
-    const words = countMultilingualWords(plain);
+    const readable = docJsonToReadableText(activeNote.docJson);
+    const words = countMultilingualWords(readable);
     const readMinutes = Math.max(1, Math.ceil(words / 220));
-    const imageCount = (md.match(/!\[[^\]]*\]\([^)]+\)/g) ?? []).length;
+    const imageCount = countImagesInDocJson(activeNote.docJson);
     return { words, readMinutes, imageCount };
-  }, [activeNote.docJson, activeNote.markdown]);
-
-  const currentSerialized = useMemo(
-    () => getSerializedNotePayload(activeNote),
-    [activeNote]
-  );
+  }, [activeNote.docJson]);
 
   return (
     <div className="folio-canvas flex min-h-screen flex-col transition-colors duration-150">
@@ -1059,7 +365,7 @@ export default function App() {
       {/* Reusable Embeddable Writing Studio (ProseMirror JSON as Source of Truth) */}
       <FolioEditor
         documentKey={activeNote.id}
-        jsonValue={activeNote.docJson ?? EMPTY_PROSEMIRROR_DOC}
+        jsonValue={activeNote.docJson}
         onJsonChange={handleNoteJsonChange}
         onEditorReady={handleEditorReady}
         toolbarPrefs={toolbarPrefs}
@@ -1157,13 +463,9 @@ export default function App() {
       <VersionHistoryDrawer
         open={historyOpen}
         noteTitle={activeNote.title}
-        currentPayload={currentSerialized.payload}
-        currentFormat={currentSerialized.format}
+        currentPayload={currentPayload}
         revisions={revisions}
-        hasUncheckpointedChanges={
-          revisions.length > 0 &&
-          revisions[0].snapshot !== currentSerialized.payload
-        }
+        hasUncheckpointedChanges={hasUncheckpointedChanges}
         onSaveSnapshot={handleSaveSnapshot}
         onRestoreRevision={handleRestoreRevision}
         onCopyText={(text) => void handleCopyRevisionText(text)}
@@ -1197,6 +499,7 @@ export default function App() {
         onReset={handleResetTheme}
         onClose={() => setAppearanceOpen(false)}
       />
+
       {/* Quiet offline notice (hidden while online) */}
       <OfflineIndicator />
     </div>

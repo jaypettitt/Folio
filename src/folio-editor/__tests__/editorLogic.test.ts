@@ -8,6 +8,11 @@ import {
   parseOrderedListStyleFromElement,
 } from '../fancyOrderedList';
 import {
+  type GalleryImage,
+  getEffectiveImageAlt,
+  packGalleryRows,
+} from '../imageGallery';
+import {
   type ImageStorageAdapter,
   createLocalImageStore,
 } from '../imageStore';
@@ -406,4 +411,101 @@ describe('FancyOrderedList style helpers', () => {
     expect(parseOrderedListStyleFromElement(fakeEl({}))).toBe('decimal');
   });
 });
+
+describe('image captions and collage layout helpers', () => {
+  it('avoids screen-reader double reads when a caption is visible and falls back to caption when hidden', () => {
+    // Single image (or lightbox) with visible <figcaption> and blank explicit alt -> alt=""
+    expect(
+      getEffectiveImageAlt(
+        { alt: '', caption: 'Kyoto temple courtyard at dusk' },
+        true
+      )
+    ).toBe('');
+
+    // Visible caption + distinct explicit alt -> preserves explicit alt
+    expect(
+      getEffectiveImageAlt(
+        {
+          alt: 'Wooden veranda overlooking a gravel garden',
+          caption: 'Kyoto temple courtyard at dusk',
+        },
+        true
+      )
+    ).toBe('Wooden veranda overlooking a gravel garden');
+
+    // Collage grid tile (caption hidden) + blank explicit alt -> falls back to caption
+    expect(
+      getEffectiveImageAlt(
+        { alt: '', caption: 'Kyoto temple courtyard at dusk' },
+        false
+      )
+    ).toBe('Kyoto temple courtyard at dusk');
+
+    // Collage grid tile + explicit alt -> prefers explicit alt over caption
+    expect(
+      getEffectiveImageAlt(
+        {
+          alt: 'Wooden veranda overlooking a gravel garden',
+          caption: 'Kyoto temple courtyard at dusk',
+        },
+        false
+      )
+    ).toBe('Wooden veranda overlooking a gravel garden');
+  });
+
+  it('packs collage images into balanced 1-to-3 column rows preserving indices', () => {
+    const makeImg = (id: string, aspectRatio: number): GalleryImage => ({
+      id,
+      src: `assets/${id}.jpg`,
+      alt: id,
+      aspectRatio,
+    });
+
+    expect(packGalleryRows([])).toEqual([]);
+    expect(packGalleryRows([makeImg('a', 1.5)]).map((r) => r.length)).toEqual([
+      1,
+    ]);
+    expect(
+      packGalleryRows([makeImg('a', 1.5), makeImg('b', 1.2)]).map(
+        (r) => r.length
+      )
+    ).toEqual([2]);
+
+    // 3 images: wide lead image gets its own row, portrait lead image packs 3-across
+    const wideThree = packGalleryRows([
+      makeImg('a', 1.6),
+      makeImg('b', 1.2),
+      makeImg('c', 1.1),
+    ]);
+    expect(wideThree.map((r) => r.length)).toEqual([1, 2]);
+    expect(wideThree.flat().map((item) => item.index)).toEqual([0, 1, 2]);
+
+    const portraitThree = packGalleryRows([
+      makeImg('a', 0.8),
+      makeImg('b', 1.2),
+      makeImg('c', 1.1),
+    ]);
+    expect(portraitThree.map((r) => r.length)).toEqual([3]);
+
+    // 4 -> [1, 3], 5 -> [2, 3], 6 -> [3, 3]
+    expect(
+      packGalleryRows([
+        makeImg('1', 1.5),
+        makeImg('2', 1.5),
+        makeImg('3', 1.5),
+        makeImg('4', 1.5),
+      ]).map((r) => r.length)
+    ).toEqual([1, 3]);
+    expect(
+      packGalleryRows([
+        makeImg('1', 1.5),
+        makeImg('2', 1.5),
+        makeImg('3', 1.5),
+        makeImg('4', 1.5),
+        makeImg('5', 1.5),
+      ]).map((r) => r.length)
+    ).toEqual([2, 3]);
+  });
+});
+
 

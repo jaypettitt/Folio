@@ -86,7 +86,7 @@ export default defineConfig(() => {
                 name: 'Folio — Writing Studio',
                 short_name: 'Folio',
                 description:
-                  'An offline-ready WYSIWYG and Markdown writing studio with local storage.',
+                  'A vibe-coded, embeddable WYSIWYG rich text editor with a lean UI. Based on Tiptap and ProseMirror, and saves files as HTML for high document portability. MIT licensed.',
                 theme_color: '#FFFFFF',
                 background_color: '#F7F8FA',
                 display: 'standalone',

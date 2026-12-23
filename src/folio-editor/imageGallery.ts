@@ -10,7 +10,73 @@ export interface GalleryImage {
   id: string;
   src: string;
   alt: string;
+  caption?: string;
   aspectRatio: number;
+}
+
+export interface IndexedGalleryImage {
+  img: GalleryImage;
+  index: number;
+}
+
+/**
+ * Packs N images into Google Keep–style balanced rows (1 to 3 per row):
+ * 1 -> [1], 2 -> [2], 3 -> [1, 2] (if first is wide) or [3],
+ * 4 -> [1, 3], 5 -> [2, 3], 6 -> [3, 3], 7 -> [1, 3, 3], etc.
+ */
+export function packGalleryRows(images: readonly GalleryImage[]): IndexedGalleryImage[][] {
+  const n = images.length;
+  if (n === 0) return [];
+
+  const indexed: IndexedGalleryImage[] = images.map((img, index) => ({
+    img,
+    index,
+  }));
+  const rows: IndexedGalleryImage[][] = [];
+
+  if (n === 1) return [indexed];
+  if (n === 2) return [indexed];
+  if (n === 3) {
+    if ((images[0].aspectRatio || 1.5) >= 1.35) {
+      return [[indexed[0]], [indexed[1], indexed[2]]];
+    }
+    return [indexed];
+  }
+
+  let cursor = 0;
+  const remainder = n % 3;
+  if (remainder === 1) {
+    rows.push([indexed[0]]);
+    cursor = 1;
+  } else if (remainder === 2) {
+    rows.push([indexed[0], indexed[1]]);
+    cursor = 2;
+  }
+
+  while (cursor < n) {
+    rows.push(indexed.slice(cursor, cursor + 3));
+    cursor += 3;
+  }
+
+  return rows;
+}
+
+/**
+ * Computes the screen-reader `alt` attribute for an image without duplicating
+ * an adjacent visible `<figcaption>`:
+ * - When a caption is visibly rendered below the image, uses only explicit `alt`
+ *   (or empty string if none) so screen readers don't read the caption twice.
+ * - When the caption is hidden (e.g., on a multi-image collage tile), falls back
+ *   to the caption if explicit `alt` is blank so the tile remains described.
+ */
+export function getEffectiveImageAlt(
+  img: Pick<GalleryImage, 'alt' | 'caption'>,
+  hasVisibleCaption: boolean
+): string {
+  const explicitAlt = (img.alt ?? '').trim();
+  if (explicitAlt) return explicitAlt;
+  if (hasVisibleCaption) return '';
+  return (img.caption ?? '').trim();
 }
 
 export interface ImageGalleryOptions {
@@ -19,7 +85,10 @@ export interface ImageGalleryOptions {
   onOpenLightbox?: (
     images: GalleryImage[],
     index: number,
-    onUpdateAlt: (imgIndex: number, nextAlt: string) => void
+    onUpdateMeta: (
+      imgIndex: number,
+      meta: { alt: string; caption?: string }
+    ) => void
   ) => void;
   onImageFeedback?: (message: string) => void;
 }
@@ -69,6 +138,15 @@ export const ImageGallery = Node.create<ImageGalleryOptions>({
           return {
             'data-images': JSON.stringify(attributes.images ?? []),
           };
+        },
+      },
+      caption: {
+        default: '',
+        parseHTML: (element: HTMLElement) =>
+          element.getAttribute('data-caption') ?? '',
+        renderHTML: (attributes: { caption?: string }) => {
+          const trimmed = (attributes.caption ?? '').trim();
+          return trimmed ? { 'data-caption': trimmed } : {};
         },
       },
     };

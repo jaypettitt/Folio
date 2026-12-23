@@ -27,11 +27,11 @@ Changes to `FolioEditor` and `src/folio-editor/index.ts` must preserve backwards
 
 | Capability | Contract |
 |---|---|
-| **Dual content modes** | Markdown (`value` / `onChange`) **and** structured ProseMirror JSON (`jsonValue` / `onJsonChange`) with `documentKey` for clean document switching without clobbering cursor state on local edits. |
-| **Host extension slots** | `extraExtensions`, `disableBuiltInTaskList`, `extraToolbarActions`, `renderOverlay`, `onEditorReady`, `embedded`, `showMarkdownToggle`. |
+| **Structured JSON content** | Controlled ProseMirror / Tiptap JSON (`jsonValue` / `onJsonChange`) with `documentKey` for clean document switching without clobbering cursor state on local edits. |
+| **Host extension slots** | `extraExtensions`, `disableBuiltInTaskList`, `extraToolbarActions`, `renderOverlay`, `onEditorReady`, `embedded`. |
 | **Pluggable image storage** | `imageAdapter` (`uploadFile`, `resolveSrc`, optional `registerDataUrl` / `toMarkdownSrc`), defaulting to `createLocalImageStore()`. |
 | **Schema-agnostic flat-indent drag** | `flatIndent` (`getIndent`, `setIndent`, optional `maxIndent`, `canGroup`, `canNest`, `getIndentOffset`) so flat indented blocks (like Note Can Do tasks) share the same drag-and-drop engine as nested lists. |
-| **User customization** | `toolbarPrefs`, `onOpenCustomizeToolbar`, `toolbarConfig` presets, and `themeConfig` / `--folio-*` CSS tokens. |
+| **User customization** | `toolbarPrefs`, `onOpenCustomizeToolbar`, `toolbarConfig` presets (`all`, `minimal`), and `themeConfig` / `--folio-*` CSS tokens. |
 
 ---
 
@@ -39,19 +39,19 @@ Changes to `FolioEditor` and `src/folio-editor/index.ts` must preserve backwards
 
 Any change to `src/folio-editor/` must preserve:
 
-- **WYSIWYG + Markdown flow:** Markdown typing shortcuts work seamlessly without forcing users into raw Markdown.
+- **WYSIWYG + typing shortcuts:** Familiar Markdown-style typing shortcuts (`#`, `- `, `1.`, `a.`, `(a)`, `i.`, `1.1`, `[ ] `, `> `, ```` ``` ````) and clipboard Markdown paste work seamlessly without forcing users into raw syntax.
 - **Smart inline phrase drop:** Dragging highlighted text tidies spaces automatically (no double or missing spaces; respects punctuation and non-space-delimited scripts like CJK/Thai).
 - **Full-height grab handles:** Grab handles span their block's own height (with a subtle vertical guide rail on tall blocks `> 44px`), stay reachable with zero hover dead zone, mirror in RTL, and offer a click menu for block actions.
 - **Parent/child hierarchy dragging:** Reordering, nesting (`inside`), outdenting, cycle prevention, empty-list cleanup, and intact subtree movement for nested lists (`bulletList`, `orderedList`, `taskList`) and `flatIndent` blocks.
-- **Justified image collages:** Pasting, dropping, or inserting multiple images automatically lays them out into a clean justified collage with lightbox viewing and alt-text editing (no resize handles).
+- **Uncropped single images & justified collages:** Single images render uncropped with a visible optional `<figcaption>`; multi-image collages pack into clean justified rows with per-image captions tucked behind hover/lightbox controls and an optional shared collage caption. Accessible alt text never double-reads visible captions.
 - **Accessibility, BiDi & atomic undo:** `Auto` / `LTR` / `RTL` direction support, keyboard block moves (`Alt+↑` / `Alt+↓`), focus-trapped modals, polite `aria-live` announcements, and single-step `Ctrl/Cmd+Z` undo for every drag or drop.
 
 ---
 
 ## 5. Responsibility Split
 
-- **Folio (`src/folio-editor/`) owns:** Rich-text editing, Markdown shortcuts, grab handles, drag-and-drop engine, justified image collages, lightbox/link modals, toolbar & theme primitives, and unit tests in `src/folio-editor/__tests__/`.
-- **Host apps (e.g. Note Can Do) own:** Persistence/sync (IndexedDB, localStorage, Firestore, Drive), note hierarchy, custom task semantics (one-way parent/child completion, recurring schedules, task metadata), Task Hubs, wiki-links, and version history.
+- **Folio (`src/folio-editor/`) owns:** Rich-text editing, typing shortcuts, styled ordered lists, grab handles, drag-and-drop engine, single-image & collage layouts with captions/alt text, lightbox/link modals, toolbar & theme primitives, Markdown import/export converters, and unit tests in `src/folio-editor/__tests__/`.
+- **Host apps (e.g. Note Can Do) own:** Persistence/sync (IndexedDB, localStorage, Firestore, Drive), portable HTML export/import, note hierarchy, custom task semantics (one-way parent/child completion, recurring schedules, task metadata), Task Hubs, wiki-links, and version history.
 
 ---
 

@@ -7,14 +7,13 @@ import TaskList from '@tiptap/extension-task-list';
 import Underline from '@tiptap/extension-underline';
 import { type Editor, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { Copy } from 'lucide-react';
 import {
   BidiDirection,
   bidiPluginKey,
   type TextDirectionMode,
 } from './bidiDirection';
 import type { FlatIndentConfig } from './blockDrag';
-import { EditorToolbar, type ViewMode } from './components/EditorToolbar';
+import { EditorToolbar } from './components/EditorToolbar';
 import { ImageLightbox } from './components/ImageLightbox';
 import { InsertImageModal } from './components/InsertImageModal';
 import { LinkModal } from './components/LinkModal';
@@ -23,11 +22,9 @@ import {
   WysiwygSurface,
 } from './components/WysiwygSurface';
 import { FancyOrderedList } from './fancyOrderedList';
-import { tEditor } from './i18n';
 import { type GalleryImage, ImageGallery } from './imageGallery';
 import { type ImageStorageAdapter, defaultImageAdapter } from './imageStore';
 import { KeyboardBlockMove } from './keyboardBlockMove';
-import { markdownToHtml, prosemirrorToMarkdown } from './markdown';
 import { MarkdownLinkInputRule } from './markdownLinkRule';
 import { sanitizeLinkUrl } from './sanitize';
 import { SmartInlineDrop } from './smartInlineDrop';
@@ -37,13 +34,9 @@ import {
 } from './toolbarConfig';
 
 export interface FolioEditorProps {
-  /** Controlled Markdown content (clean CommonMark + GFM). Omit when using JSON mode (`jsonValue` / `onJsonChange`). */
-  value?: string;
-  /** Fired whenever the user edits the document in Markdown mode (or if also provided in JSON mode). */
-  onChange?: (markdown: string) => void;
-  /** Controlled ProseMirror / Tiptap JSON content for structured-content hosts (preserves custom node IDs & metadata). */
+  /** Controlled ProseMirror / Tiptap JSON content (preserves custom node IDs, captions, and list metadata). */
   jsonValue?: JSONContent;
-  /** Fired whenever the user edits the document in structured ProseMirror JSON mode. */
+  /** Fired whenever the user edits the document. */
   onJsonChange?: (doc: JSONContent) => void;
   /** Unique identifier of the active note/task so switching documents resets editor state cleanly. */
   documentKey?: string;
@@ -65,8 +58,6 @@ export interface FolioEditorProps {
   onEditorReady?: (editor: Editor | null) => void;
   /** Optional toolbar visibility preferences. */
   toolbarPrefs?: ToolbarPreferences;
-  /** Override whether the Markdown source toggle is shown (defaults to true in Markdown mode, false in JSON mode). */
-  showMarkdownToggle?: boolean;
   /** Optional callback to open toolbar customization UI. */
   onOpenCustomizeToolbar?: () => void;
   /** Optional callback for accessible status feedback messages. */
@@ -86,13 +77,11 @@ const EMPTY_DOC_JSON: JSONContent = {
 
 /**
  * Self-contained, embeddable Folio rich-text editor component.
- * Supports either Markdown (`value` / `onChange`) or structured ProseMirror JSON
- * (`jsonValue` / `onJsonChange`), pluggable image storage, custom Tiptap extensions,
- * toolbar/overlay slots, RTL/BiDi, and schema-agnostic flat indented block dragging.
+ * Uses ProseMirror JSON (`jsonValue` / `onJsonChange`) as its single source of
+ * truth, with pluggable image storage, custom Tiptap extensions, toolbar/overlay
+ * slots, RTL/BiDi, and schema-agnostic flat indented block dragging.
  */
 export const FolioEditor: React.FC<FolioEditorProps> = ({
-  value = '',
-  onChange,
   jsonValue,
   onJsonChange,
   documentKey = 'default',
@@ -104,22 +93,17 @@ export const FolioEditor: React.FC<FolioEditorProps> = ({
   flatIndent,
   onEditorReady,
   toolbarPrefs: externalToolbarPrefs,
-  showMarkdownToggle,
   onOpenCustomizeToolbar,
   onFeedback,
   placeholder = 'Start writing, paste an image, or type # for a heading, - for a list…',
   embedded = false,
   focusRef,
 }) => {
-  const isJsonMode = jsonValue !== undefined || onJsonChange !== undefined;
-  const allowMarkdownToggle = showMarkdownToggle ?? !isJsonMode;
-
   const toolbarPrefs = useMemo(
     () => externalToolbarPrefs ?? getDefaultToolbarPreferences(),
     [externalToolbarPrefs]
   );
 
-  const [viewMode, setViewMode] = useState<ViewMode>('write');
   const [textDirection, setTextDirection] = useState<TextDirectionMode>('auto');
   const [smartSpacing, setSmartSpacing] = useState(true);
   const [linkModalOpen, setLinkModalOpen] = useState(false);
@@ -127,10 +111,12 @@ export const FolioEditor: React.FC<FolioEditorProps> = ({
   const [lightbox, setLightbox] = useState<{
     images: GalleryImage[];
     index: number;
-    onUpdateAlt: (imgIndex: number, nextAlt: string) => void;
+    onUpdateMeta: (
+      imgIndex: number,
+      meta: { alt: string; caption?: string }
+    ) => void;
   } | null>(null);
 
-  const markdownTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const smartSpacingRef = useRef(smartSpacing);
   smartSpacingRef.current = smartSpacing;
 
@@ -143,9 +129,6 @@ export const FolioEditor: React.FC<FolioEditorProps> = ({
   const flatIndentRef = useRef(flatIndent);
   flatIndentRef.current = flatIndent;
 
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
-
   const onJsonChangeRef = useRef(onJsonChange);
   onJsonChangeRef.current = onJsonChange;
 
@@ -153,7 +136,6 @@ export const FolioEditor: React.FC<FolioEditorProps> = ({
   onFeedbackRef.current = onFeedback;
 
   const syncingExternalRef = useRef(false);
-  const lastEmittedValueRef = useRef(value);
   const lastEmittedJsonRef = useRef<JSONContent | undefined>(jsonValue);
   const lastEmittedJsonHashRef = useRef<string | null>(null);
   const lastDocKeyRef = useRef(documentKey);
@@ -163,10 +145,7 @@ export const FolioEditor: React.FC<FolioEditorProps> = ({
   }, []);
 
   const initialContent = useMemo(
-    () =>
-      isJsonMode
-        ? (jsonValue ?? EMPTY_DOC_JSON)
-        : markdownToHtml(value, imageAdapterRef.current),
+    () => jsonValue ?? EMPTY_DOC_JSON,
     // Intentionally computed once for initial editor mount; subsequent external updates sync via effect
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
@@ -207,8 +186,8 @@ export const FolioEditor: React.FC<FolioEditorProps> = ({
       }),
       ImageGallery.configure({
         getImageAdapter: () => imageAdapterRef.current,
-        onOpenLightbox: (images, index, onUpdateAlt) =>
-          setLightbox({ images, index, onUpdateAlt }),
+        onOpenLightbox: (images, index, onUpdateMeta) =>
+          setLightbox({ images, index, onUpdateMeta }),
         onImageFeedback: notify,
       }),
       BidiDirection.configure({
@@ -253,16 +232,6 @@ export const FolioEditor: React.FC<FolioEditorProps> = ({
         lastEmittedJsonHashRef.current = null;
         onJsonChangeRef.current(nextJson);
       }
-
-      if (onChangeRef.current) {
-        const nextMd = prosemirrorToMarkdown(
-          ed.state.doc,
-          'asset-ref',
-          imageAdapterRef.current
-        );
-        lastEmittedValueRef.current = nextMd;
-        onChangeRef.current(nextMd);
-      }
     },
   });
 
@@ -278,74 +247,48 @@ export const FolioEditor: React.FC<FolioEditorProps> = ({
   useEffect(() => {
     if (!editor) return;
     const keyChanged = documentKey !== lastDocKeyRef.current;
+    const targetJson = jsonValue ?? EMPTY_DOC_JSON;
+    let externalJsonChanged = targetJson !== lastEmittedJsonRef.current;
 
-    if (isJsonMode) {
-      const targetJson = jsonValue ?? EMPTY_DOC_JSON;
-      let externalJsonChanged = targetJson !== lastEmittedJsonRef.current;
-
-      // Avoid cursor resets if the host cloned an identical JSON object
-      if (externalJsonChanged && !keyChanged && lastEmittedJsonRef.current) {
-        if (lastEmittedJsonHashRef.current === null) {
-          lastEmittedJsonHashRef.current = JSON.stringify(
-            lastEmittedJsonRef.current
-          );
-        }
-        if (JSON.stringify(targetJson) === lastEmittedJsonHashRef.current) {
-          lastEmittedJsonRef.current = targetJson;
-          externalJsonChanged = false;
-        }
+    // Avoid cursor resets if the host cloned an identical JSON object
+    if (externalJsonChanged && !keyChanged && lastEmittedJsonRef.current) {
+      if (lastEmittedJsonHashRef.current === null) {
+        lastEmittedJsonHashRef.current = JSON.stringify(
+          lastEmittedJsonRef.current
+        );
       }
-
-      if (keyChanged || externalJsonChanged) {
-        lastDocKeyRef.current = documentKey;
+      if (JSON.stringify(targetJson) === lastEmittedJsonHashRef.current) {
         lastEmittedJsonRef.current = targetJson;
-        lastEmittedJsonHashRef.current = null;
-        syncingExternalRef.current = true;
-        editor.commands.setContent(targetJson, { emitUpdate: false });
-        syncingExternalRef.current = false;
-        if (keyChanged && viewMode === 'markdown') {
-          setViewMode('write');
-        }
+        externalJsonChanged = false;
       }
-      return;
     }
 
-    const externalValueChanged = value !== lastEmittedValueRef.current;
-    if (keyChanged || (externalValueChanged && viewMode !== 'markdown')) {
+    if (keyChanged || externalJsonChanged) {
       lastDocKeyRef.current = documentKey;
-      lastEmittedValueRef.current = value;
+      lastEmittedJsonRef.current = targetJson;
+      lastEmittedJsonHashRef.current = null;
       syncingExternalRef.current = true;
-      editor.commands.setContent(
-        markdownToHtml(value, imageAdapterRef.current),
-        { emitUpdate: false }
-      );
+      editor.commands.setContent(targetJson, { emitUpdate: false });
       syncingExternalRef.current = false;
-      if (keyChanged && viewMode === 'markdown') {
-        setViewMode('write');
-      }
     }
-  }, [documentKey, editor, isJsonMode, jsonValue, value, viewMode]);
+  }, [documentKey, editor, jsonValue]);
 
   // Expose imperative focus handler for Skip-to-editor or parent host apps
   useEffect(() => {
     if (!focusRef) return;
     focusRef.current = () => {
-      if (viewMode === 'markdown') {
-        markdownTextareaRef.current?.focus();
-      } else {
-        editor?.commands.focus();
-      }
+      editor?.commands.focus();
     };
     return () => {
       focusRef.current = null;
     };
-  }, [editor, focusRef, viewMode]);
+  }, [editor, focusRef]);
 
   // Global keyboard shortcut for Ctrl/Cmd+K to insert/edit link
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        if (viewMode !== 'markdown' && editor && editor.isFocused) {
+        if (editor && editor.isFocused) {
           e.preventDefault();
           setLinkModalOpen(true);
         }
@@ -353,37 +296,7 @@ export const FolioEditor: React.FC<FolioEditorProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editor, viewMode]);
-
-  const handleToggleMarkdownView = useCallback(() => {
-    if (!allowMarkdownToggle) return;
-
-    if (viewMode === 'markdown') {
-      if (editor) {
-        syncingExternalRef.current = true;
-        editor.commands.setContent(
-          markdownToHtml(value, imageAdapterRef.current),
-          { emitUpdate: false }
-        );
-        syncingExternalRef.current = false;
-        lastEmittedValueRef.current = value;
-      }
-      setViewMode('write');
-    } else {
-      if (editor) {
-        const freshMd = prosemirrorToMarkdown(
-          editor.state.doc,
-          'asset-ref',
-          imageAdapterRef.current
-        );
-        if (freshMd !== value) {
-          lastEmittedValueRef.current = freshMd;
-          onChange?.(freshMd);
-        }
-      }
-      setViewMode('markdown');
-    }
-  }, [allowMarkdownToggle, editor, onChange, value, viewMode]);
+  }, [editor]);
 
   const handleTextDirectionChange = useCallback(
     (nextDir: TextDirectionMode) => {
@@ -402,15 +315,6 @@ export const FolioEditor: React.FC<FolioEditorProps> = ({
     },
     [editor, notify]
   );
-
-  const handleCopyMarkdown = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      notify('Copied Markdown to clipboard');
-    } catch {
-      notify('Could not access clipboard');
-    }
-  }, [notify, value]);
 
   const handleLinkSubmit = (url: string, label?: string) => {
     if (!editor) return;
@@ -461,47 +365,17 @@ export const FolioEditor: React.FC<FolioEditorProps> = ({
       ? extraToolbarActions(editor)
       : extraToolbarActions;
 
-  const surface =
-    viewMode === 'write' || !allowMarkdownToggle ? (
-      editor && (
-        <WysiwygSurface
-          editor={editor}
-          toolbarPrefs={toolbarPrefs}
-          onOpenLinkModal={() => setLinkModalOpen(true)}
-          onBlockFeedback={notify}
-          flatIndent={flatIndent}
-          disableBuiltInTaskList={disableBuiltInTaskList}
-          renderOverlay={renderOverlay}
-        />
-      )
-    ) : (
-      <div className="flex flex-col">
-        <div className="flex items-center justify-between gap-3 border-b border-[#EEF0F5] px-6 py-2.5 text-xs font-medium text-[#6B7280] dark:border-[#202531] dark:text-[#8E98AB]">
-          <span>{tEditor('toolbar.markdownSource')}</span>
-          <button
-            type="button"
-            onClick={handleCopyMarkdown}
-            className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-[#4B5563] transition-colors hover:bg-[#F1F3F7] hover:text-[#111318] focus-visible:outline-2 focus-visible:outline-[#2563EB] dark:text-[#A4AEBF] dark:hover:bg-[#232834] dark:hover:text-white"
-          >
-            <Copy className="h-3.5 w-3.5" />
-            <span>{tEditor('toolbar.copyMarkdown')}</span>
-          </button>
-        </div>
-        <textarea
-          ref={markdownTextareaRef}
-          aria-label="Markdown source editor"
-          dir={textDirection}
-          value={value}
-          onChange={(e) => {
-            const next = e.target.value;
-            lastEmittedValueRef.current = next;
-            onChange?.(next);
-          }}
-          spellCheck={false}
-          className="folio-bidi-plaintext min-h-[560px] w-full flex-1 resize-none bg-transparent px-6 py-7 font-mono text-[13.5px] leading-relaxed break-all text-[#1F2430] focus:outline-none dark:text-[#D9E0EC]"
-        />
-      </div>
-    );
+  const surface = editor && (
+    <WysiwygSurface
+      editor={editor}
+      toolbarPrefs={toolbarPrefs}
+      onOpenLinkModal={() => setLinkModalOpen(true)}
+      onBlockFeedback={notify}
+      flatIndent={flatIndent}
+      disableBuiltInTaskList={disableBuiltInTaskList}
+      renderOverlay={renderOverlay}
+    />
+  );
 
   return (
     <div
@@ -513,8 +387,6 @@ export const FolioEditor: React.FC<FolioEditorProps> = ({
     >
       <EditorToolbar
         editor={editor}
-        viewMode={viewMode}
-        onToggleMarkdownView={handleToggleMarkdownView}
         textDirection={textDirection}
         onChangeTextDirection={handleTextDirectionChange}
         smartSpacing={smartSpacing}
@@ -535,7 +407,6 @@ export const FolioEditor: React.FC<FolioEditorProps> = ({
         onOpenImageModal={() => setImageModalOpen(true)}
         extraToolbarActions={resolvedExtraToolbar}
         hideTaskList={disableBuiltInTaskList}
-        hideMarkdownToggle={!allowMarkdownToggle}
         embedded={embedded}
       />
 
@@ -576,15 +447,26 @@ export const FolioEditor: React.FC<FolioEditorProps> = ({
           onChangeIndex={(nextIndex) =>
             setLightbox((prev) => (prev ? { ...prev, index: nextIndex } : null))
           }
-          onUpdateAlt={(imgIndex, nextAlt) => {
-            lightbox.onUpdateAlt(imgIndex, nextAlt);
+          onUpdateMeta={(imgIndex, meta) => {
+            lightbox.onUpdateMeta(imgIndex, meta);
             setLightbox((prev) => {
               if (!prev) return null;
               return {
                 ...prev,
-                images: prev.images.map((item, idx) =>
-                  idx === imgIndex ? { ...item, alt: nextAlt.trim() } : item
-                ),
+                images: prev.images.map((item, idx) => {
+                  if (idx !== imgIndex) return item;
+                  const nextCaption = (meta.caption ?? '').trim();
+                  const nextItem: GalleryImage = {
+                    ...item,
+                    alt: meta.alt.trim(),
+                  };
+                  if (nextCaption) {
+                    nextItem.caption = nextCaption;
+                  } else {
+                    delete nextItem.caption;
+                  }
+                  return nextItem;
+                }),
               };
             });
           }}

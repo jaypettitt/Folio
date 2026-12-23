@@ -1,22 +1,61 @@
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
+import { deriveTitleFromDocJson } from '../htmlDocument';
 import {
   buildNoteExportPayload,
   extractLocalAssetPaths,
   parseImportedZipBundle,
 } from '../noteBundle';
-import { deriveNoteTitle, slugifyFilename } from '../noteStore';
+import { slugifyFilename } from '../noteStore';
 
 const TINY_PNG_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 describe('noteStore pure helpers', () => {
-  it('derives clean titles from headings, lists, or prose while skipping image-only lines', () => {
-    expect(deriveNoteTitle('# Project Ideas\n\nDetails')).toBe('Project Ideas');
-    expect(deriveNoteTitle('![Photo](assets/pic.jpg)\n\n- [ ] Ship v1')).toBe(
-      'Ship v1'
-    );
-    expect(deriveNoteTitle('   \n  ')).toBe('Untitled note');
+  it('derives clean titles from JSON headings or prose while skipping image-only nodes', () => {
+    expect(
+      deriveTitleFromDocJson({
+        type: 'doc',
+        content: [
+          {
+            type: 'heading',
+            attrs: { level: 1 },
+            content: [{ type: 'text', text: 'Project Ideas' }],
+          },
+          {
+            type: 'paragraph',
+            content: [{ type: 'text', text: 'Details' }],
+          },
+        ],
+      })
+    ).toBe('Project Ideas');
+
+    expect(
+      deriveTitleFromDocJson({
+        type: 'doc',
+        content: [
+          {
+            type: 'imageGallery',
+            attrs: {
+              images: [
+                { id: '1', src: 'assets/pic.jpg', alt: 'Photo', aspectRatio: 1.5 },
+              ],
+            },
+          },
+          {
+            type: 'paragraph',
+            content: [{ type: 'text', text: 'Ship v1' }],
+          },
+        ],
+      })
+    ).toBe('Ship v1');
+
+    expect(
+      deriveTitleFromDocJson({
+        type: 'doc',
+        content: [{ type: 'paragraph' }],
+      })
+    ).toBe('Untitled note');
   });
 
   it('builds safe filename slugs', () => {
